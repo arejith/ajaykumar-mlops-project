@@ -1,2 +1,11 @@
 .venv
-raw_files
+raw_files/*
+data/*
+
+# Python cache files
+__pycache__/
+*.pyc
+*.pyo
+
+# Pytest cache
+.pytest_cache/
