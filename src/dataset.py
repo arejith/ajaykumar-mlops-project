@@ -1,0 +1,200 @@
+import logging
+import pandas as pd
+
+from src.ingestion import load_history
+from src.preprocessing import preprocess_dataset
+from src.checks import validate_dataset
+
+from src.feature_engineering import (
+    combine_monthly_datasets,
+    merge_vehicle_telemetry,
+    generate_target,
+    select_features,
+    split_dataset
+)
+
+logger = logging.getLogger(__name__)
+
+
+def prepare_dataset(
+    year: int = 2025,
+    months: int = 6,
+    observation_end: str = "2025-06-30",
+    validation_start: str = "2025-05-01",
+    test_start: str = "2025-06-01"
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+
+    logger.info("Starting historical dataset preparation")
+
+    # STEP 1: Load historical datasets
+    vehicles, telemetry_dict, repairs_dict = load_history(
+        year=year,
+        months=months
+    )
+
+    # STEP 2: Preprocess and validate vehicles
+    clean_vehicles = preprocess_dataset(
+        vehicles,
+        "vehicles"
+    )
+
+    validate_dataset(
+        clean_vehicles,
+        "vehicles",
+        strict=True
+    )
+
+    # STEP 3: Preprocess and validate telemetry
+    clean_telemetry_dict = {}
+
+    for month_id, df in telemetry_dict.items():
+
+        clean_df = preprocess_dataset(
+            df,
+            "telemetry"
+        )
+
+        validate_dataset(
+            clean_df,
+            "telemetry",
+            ref_df=clean_vehicles,
+            strict=True
+        )
+
+        clean_telemetry_dict[month_id] = clean_df
+
+    # STEP 4: Preprocess and validate repairs
+    clean_repairs_dict = {}
+
+    for month_id, df in repairs_dict.items():
+
+        clean_df = preprocess_dataset(
+            df,
+            "repairs"
+        )
+
+        validate_dataset(
+            clean_df,
+            "repairs",
+            ref_df=clean_vehicles,
+            strict=True
+        )
+
+        clean_repairs_dict[month_id] = clean_df
+
+    # STEP 5: Combine monthly datasets
+    combined_telemetry = combine_monthly_datasets(
+        clean_telemetry_dict
+    )
+
+    combined_repairs = combine_monthly_datasets(
+        clean_repairs_dict
+    )
+
+    # STEP 6: Cross-month validation
+    validate_dataset(
+        combined_telemetry,
+        "telemetry",
+        ref_df=clean_vehicles,
+        strict=True
+    )
+
+    validate_dataset(
+        combined_repairs,
+        "repairs",
+        ref_df=clean_vehicles,
+        strict=True
+    )
+
+    # STEP 7: Merge vehicle and telemetry data
+    merged_df = merge_vehicle_telemetry(
+        combined_telemetry,
+        clean_vehicles
+    )
+
+    # STEP 8: Generate prediction targets
+    labeled_df = generate_target(
+        merged_df,
+        combined_repairs,
+        observation_end=observation_end
+    )
+
+    # STEP 9: Select model features
+    selected_df = select_features(labeled_df)
+
+    # STEP 10: Chronological splitting
+    train_df, validation_df, test_df = split_dataset(
+        selected_df,
+        validation_start=validation_start,
+        test_start=test_start
+    )
+
+    logger.info(
+        f"Dataset preparation completed | "
+        f"Training: {len(train_df)} | "
+        f"Validation: {len(validation_df)} | "
+        f"Testing: {len(test_df)}"
+    )
+
+    return train_df, validation_df, test_df
+
+
+if __name__ == "__main__":
+
+    from src.feature_engineering import (
+        TARGET_COLUMN,
+        FEATURE_COLUMNS,
+        PREDICTION_WINDOW
+    )
+
+    logging.basicConfig(level=logging.INFO)
+
+    train_df, validation_df, test_df = prepare_dataset()
+
+    print("\n========== Prepared Datasets ==========")
+
+    datasets = {
+        "Training": train_df,
+        "Validation": validation_df,
+        "Testing": test_df
+    }
+
+    for name, df in datasets.items():
+
+        print(f"\n{name} dataset:")
+        print("Shape:", df.shape)
+        print("Start date:", df["date"].min())
+        print("End date:", df["date"].max())
+
+        print("\nTarget distribution:")
+        print(df[TARGET_COLUMN].value_counts())
+
+        assert not df.empty
+
+        assert df[TARGET_COLUMN].notna().all()
+
+        assert df[TARGET_COLUMN].isin([0, 1]).all()
+
+        assert set(FEATURE_COLUMNS).issubset(df.columns)
+
+    # Verify chronological separation
+    assert (
+        train_df["date"].max()
+        + pd.Timedelta(days=PREDICTION_WINDOW)
+        < validation_df["date"].min()
+    )
+
+    assert (
+        validation_df["date"].max()
+        + pd.Timedelta(days=PREDICTION_WINDOW)
+        < test_df["date"].min()
+    )
+
+    # Verify expected historical dataset shapes
+    assert train_df.shape == (15070, 23)
+
+    assert validation_df.shape == (2388, 23)
+
+    assert test_df.shape == (2206, 23)
+
+    print("\nAll dataset preparation checks passed.")
