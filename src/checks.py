@@ -439,10 +439,11 @@ def check_data_types(df: pd.DataFrame,
         values = df[column].dropna()
 
         if expected_dtype == "string":
-            valid = values.map(
-                lambda value: isinstance(value, str)
-            ).all()
+           valid = all(isinstance(value, str)
+                    for value in df[column].dropna()
+                    )
 
+        
         elif expected_dtype == "numeric":
             
             valid = (
