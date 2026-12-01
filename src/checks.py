@@ -188,6 +188,50 @@ VALIDATION_CONFIG = {
         "keys": REPAIR_KEYS
     }
 }
+PII_COLUMNS = {
+    "driver_id",
+    "driver_name"
+}
+
+CLEAN_TELEMETRY_COLUMNS = (
+    TELEMETRY_COLUMNS - PII_COLUMNS
+)
+
+CLEAN_TELEMETRY_DTYPES = {
+    column: dtype
+    for column, dtype in TELEMETRY_DTYPES.items()
+    if column not in PII_COLUMNS
+}
+
+OPTIONAL_MISSING_COLUMNS = {
+    "vehicles": set(),
+
+    "telemetry": {
+        "max_engine_temp_c",
+        "min_oil_pressure_kpa",
+        "min_battery_v",
+        "min_tire_pressure_kpa",
+        "fuel_l_per_100km",
+        "last_service_date"
+    },
+
+    "repairs": {
+        "cost_usd"
+    }
+}
+
+STRICT_VALIDATION_CONFIG = {
+
+    **VALIDATION_CONFIG,
+
+    "telemetry": {
+        **VALIDATION_CONFIG["telemetry"],
+
+        "columns": CLEAN_TELEMETRY_COLUMNS,
+
+        "data_types": CLEAN_TELEMETRY_DTYPES
+    }
+}
 
 def check_dataframe(df: pd.DataFrame):
     found = []
@@ -231,10 +275,15 @@ def check_schema(df: pd.DataFrame,expected_columns:set[str]) -> list [str] :
         logger.info("schema validation completed without any problems")
     return found
 
-def check_missing_values(df:pd.DataFrame) -> list[str]:
+def check_missing_values(df:pd.DataFrame,
+                         optional_columns: set[str] | None = None) -> list[str]:
+    
     check_dataframe(df)
 
     found = []
+
+    if optional_columns is None:
+        optional_columns = set()
 
     missing_count = df.isna().sum()
 
@@ -242,16 +291,24 @@ def check_missing_values(df:pd.DataFrame) -> list[str]:
 
         if count > 0:
             percentage = ((count / len(df))* 100)
-            found.append (
+            message = (
                 f"Missing values in {column}"
                 f" {count} records ({percentage:.2f}%)"
             )
+
+            if column in optional_columns:
+                logger.warning(
+                    f"Allowed missing values | {message}"
+                )
+
+            else:
+                found.append(message) 
 
     if found:
         for problem in found:
             logger.warning(problem)
     else:
-        logger.info("There is no missing values")
+        logger.info("Mandatory missing-value validation passed")
     
     return found
 
@@ -468,37 +525,70 @@ def check_referential_integrity(
     return found
 
 
-def validate_dataset(df: pd.DataFrame,
-                     dataset_type: str,
-                     ref_df : pd.DataFrame | None = None
-                    ) -> list[str]:
+def validate_dataset(df: pd.DataFrame,dataset_type: str,
+    ref_df: pd.DataFrame | None = None,strict: bool = False) -> list[str]:
 
     check_dataframe(df)
 
     if dataset_type not in VALIDATION_CONFIG:
-        logger.error(f"Invalid dataset type: {dataset_type}")
-        raise ValueError(f"Invalid dataset type: {dataset_type}")
 
-    config = VALIDATION_CONFIG[dataset_type]
+        logger.error(
+            f"Invalid dataset type: {dataset_type}"
+        )
+
+        raise ValueError(
+            f"Invalid dataset type: {dataset_type}"
+        )
+
+    if strict:
+        config = STRICT_VALIDATION_CONFIG[dataset_type]
+    else:
+        config = VALIDATION_CONFIG[dataset_type]
 
     found = []
-    logger.info (f"Starting Validation for {dataset_type}")
 
-    schema_issues = check_schema(df, config["columns"])
-    found.extend(schema_issues)
+    logger.info(
+        f"Starting validation for {dataset_type} | "
+        f"Strict mode: {strict}"
+    )
 
-    if schema_issues:
-        logger.warning(f"Schema discrepancies detected in '{dataset_type}'. "
-            f"Further validation skipped.")
+    # Schema validation
+    found.extend(
+        check_schema(df, config["columns"])
+    )
+
+    if found:
+
+        logger.warning(
+            f"Schema discrepancies detected in {dataset_type}"
+        )
+
+        if strict:
+            raise ValueError(
+                f"Schema validation failed: {found}"
+            )
+
         return found
 
     # Missing-value validation
-    found.extend(
-        check_missing_values(df)
-    )
+    if strict:
+
+        found.extend(
+            check_missing_values(
+                df,
+                OPTIONAL_MISSING_COLUMNS[dataset_type]
+            )
+        )
+
+    else:
+
+        found.extend(
+            check_missing_values(df)
+        )
 
     # Numerical range validation
-    if config["numerical_ranges"]:
+    # Strict enforcement pending professor approval
+    if config["numerical_ranges"] and not strict:
 
         found.extend(
             check_numerical_ranges(
@@ -517,7 +607,7 @@ def validate_dataset(df: pd.DataFrame,
             )
         )
 
-    # Duplicate validation
+    # Duplicate and conflicting-record validation
     found.extend(
         check_duplicates(df, config["keys"])
     )
@@ -534,62 +624,37 @@ def validate_dataset(df: pd.DataFrame,
             check_referential_integrity(df, ref_df)
         )
 
+    elif strict and dataset_type in ("telemetry", "repairs"):
+
+        found.append(
+            f"Reference vehicle dataset required for {dataset_type}"
+        )
+
+    # Final validation decision
     if found:
 
         logger.warning(
-            f"Validation completed for '{dataset_type}' | "
+            f"Validation completed for {dataset_type} | "
             f"Issues detected: {len(found)}"
         )
+
+        if strict:
+
+            logger.error(
+                f"Strict validation failed for {dataset_type}"
+            )
+
+            raise ValueError(
+                f"Strict validation failed for {dataset_type}: "
+                f"{found}"
+            )
 
     else:
 
         logger.info(
-            f"Validation passed for '{dataset_type}' | "
-            f"No issues detected"
+            f"Validation passed for {dataset_type}"
         )
 
     return found
 
-        
-    
-if __name__ == "__main__":
 
-    from src.ingestion import load_history
-
-    logging.basicConfig(level=logging.WARNING)
-
-    vehicles, telemetry_dict, repairs_dict = load_history()
-
-    # Validate vehicles
-    logger.info("Validating vehicle dataset")
-
-    vehicle_issues = validate_dataset(
-        vehicles,
-        "vehicles"
-    )
-
-    # Validate historical telemetry
-    telemetry_issues = {}
-
-    for month_id, df in telemetry_dict.items():
-
-        logger.info(f"Validating telemetry for {month_id}")
-
-        telemetry_issues[month_id] = validate_dataset(
-            df,
-            "telemetry",
-            ref_df=vehicles
-        )
-
-    # Validate historical repairs
-    repair_issues = {}
-
-    for month_id, df in repairs_dict.items():
-
-        logger.info(f"Validating repairs for {month_id}")
-
-        repair_issues[month_id] = validate_dataset(
-            df,
-            "repairs",
-            ref_df=vehicles
-        )

@@ -246,16 +246,16 @@ def synthetic_config(monkeypatch):
 
 
 def test_validate_dataset_valid(synthetic_config):
-    reference = pd.DataFrame({"vehicle_id": ["V001"]})
-    assert checks.validate_dataset(synthetic_config, "telemetry", reference) == []
+    ref_df = pd.DataFrame({"vehicle_id": ["V001"]})
+    assert checks.validate_dataset(synthetic_config, "telemetry", ref_df=ref_df) == []
 
 
 def test_validate_dataset_collects_multiple_issues(synthetic_config):
     df = synthetic_config.copy()
     df.loc[0, "vehicle_id"] = "V999"
     df.loc[0, "reading"] = -1
-    reference = pd.DataFrame({"vehicle_id": ["V001"]})
-    issues = checks.validate_dataset(df, "telemetry", reference)
+    ref_df = pd.DataFrame({"vehicle_id": ["V001"]})
+    issues = checks.validate_dataset(df, "telemetry", ref_df=ref_df)
     assert isinstance(issues, list)
     assert all(isinstance(issue, str) for issue in issues)
     assert any("reading" in issue for issue in issues)
@@ -281,6 +281,6 @@ def test_validate_dataset_unsupported_type(synthetic_config):
 def test_validate_dataset_does_not_modify_input(synthetic_config):
     df = synthetic_config.copy()
     original = df.copy(deep=True)
-    reference = pd.DataFrame({"vehicle_id": ["V001"]})
-    checks.validate_dataset(df, "telemetry", reference)
+    ref_df = pd.DataFrame({"vehicle_id": ["V001"]})
+    checks.validate_dataset(df, "telemetry", ref_df=ref_df)
     pd.testing.assert_frame_equal(df, original)
