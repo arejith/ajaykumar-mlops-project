@@ -58,4 +58,7 @@ CATEGORICAL_UNKNOWN = CONFIG["preprocessing"]["categorical_unknown"]
 MODEL_DIRECTORY = CONFIG["artifacts"]["model_directory"]
 # model baseline name
 BASELINE_FILENAME = CONFIG["artifacts"]["baseline_file"]
+
+# Historical Dvc file location
+HISTORICAL_DVC_FILE = CONFIG["versioning"]["historical_dvc_file"]
     

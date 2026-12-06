@@ -35,3 +35,6 @@ artifacts:
   model_directory: models/versions
   baseline_file: baseline.joblib
 
+versioning: 
+  historical_dvc_file: data/history.dvc
+
