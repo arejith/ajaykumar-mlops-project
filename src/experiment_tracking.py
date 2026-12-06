@@ -10,12 +10,15 @@ import tempfile
 
 
 from src.config import EXPERIMENT_NAME,TRACKING_URI,ARTIFACT_DIRECTORY
+from src.config import N_ESTIMATORS,N_JOBS,RANDOM_STATE,MAX_DEPTH
 
 from src.dataset import prepare_dataset
 from src.train import train_model
 from src.evaluate import evaluate_model
 
 from sklearn.metrics import ConfusionMatrixDisplay
+from sklearn.ensemble import RandomForestClassifier
+
 from src.model_io import save_model, MODEL_DIR
 
 from src.get_data_hash import get_data_hash, verify_data_integrity
@@ -100,7 +103,14 @@ def main():
 
     initialize_experiment()
 
-    run_experiment("logistic_regression_baseline")
+    challenger = RandomForestClassifier(
+        n_estimators=N_ESTIMATORS,
+        max_depth=MAX_DEPTH,
+    )
+    run_experiment(
+        run_name="random_forest_challenger",
+        classifier=challenger
+    )
 
 if __name__ == "__main__":
     main()
