@@ -38,3 +38,8 @@ artifacts:
 versioning: 
   historical_dvc_file: data/history.dvc
 
+experiment_tracking: 
+  experiment_name : MLOps_final_project
+  tracking_uri: sqlite:///mlflow.db
+  artifact_directory: mlartifacts
+

@@ -61,4 +61,9 @@ BASELINE_FILENAME = CONFIG["artifacts"]["baseline_file"]
 
 # Historical Dvc file location
 HISTORICAL_DVC_FILE = CONFIG["versioning"]["historical_dvc_file"]
+
+# Experiment tracking configuration
+EXPERIMENT_NAME = CONFIG["experiment_tracking"]["experiment_name"]
+TRACKING_URI = CONFIG["experiment_tracking"]["tracking_uri"]
+ARTIFACT_DIRECTORY = CONFIG["experiment_tracking"]["artifact_directory"]
     

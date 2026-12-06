@@ -1,0 +1,552 @@
+
+from pathlib import Path
+from unittest.mock import Mock
+
+import mlflow
+import numpy as np
+import pandas as pd
+import pytest
+
+import src.experiment_tracking as tracking
+
+from src.model_io import load_model
+from src.train import train_model
+from src.evaluate import evaluate_model
+from src.config import TARGET_COLUMN
+from src.feature_engineering import (
+    FEATURE_COLUMNS,
+    NUMERICAL_FEATURES,
+    CATEGORICAL_FEATURES
+)
+
+
+# ==========================================
+# FIXTURES
+# ==========================================
+
+@pytest.fixture
+def experiment(tmp_path, monkeypatch):
+
+    previous_uri = mlflow.get_tracking_uri()
+
+    monkeypatch.setattr(
+        tracking,
+        "TRACKING_URI",
+        f"sqlite:///{tmp_path / 'mlflow.db'}"
+    )
+
+    monkeypatch.setattr(
+        tracking,
+        "EXPERIMENT_NAME",
+        "test_experiment"
+    )
+
+    monkeypatch.setattr(
+        tracking,
+        "ARTIFACT_DIRECTORY",
+        tmp_path / "artifacts"
+    )
+
+    tracking.initialize_experiment()
+
+    yield mlflow.get_experiment_by_name(
+        "test_experiment"
+    )
+
+    mlflow.set_tracking_uri(previous_uri)
+
+
+@pytest.fixture
+def dataset():
+
+    rng = np.random.default_rng(42)
+
+    data = {
+        column: rng.uniform(1, 100, size=40)
+        for column in NUMERICAL_FEATURES
+    }
+
+    categories = {
+        "vehicle_type": "pickup",
+        "make": "Toyota",
+        "depot": "East",
+        "fuel_type": "gasoline"
+    }
+
+    for column in CATEGORICAL_FEATURES:
+        data[column] = [categories[column]] * 40
+
+    data[TARGET_COLUMN] = [0, 1] * 20
+
+    df = pd.DataFrame(data)
+
+    train_df = df.iloc[:30].copy()
+    validation_df = df.iloc[30:].copy()
+
+    return train_df, validation_df
+
+
+@pytest.fixture
+def completed_run(experiment, dataset, monkeypatch):
+
+    train_df, validation_df = dataset
+
+    monkeypatch.setattr(
+        tracking,
+        "verify_data_integrity",
+        lambda: True
+    )
+
+    monkeypatch.setattr(
+        tracking,
+        "get_data_hash",
+        lambda: "test_dataset_hash.dir"
+    )
+
+    monkeypatch.setattr(
+        tracking,
+        "prepare_dataset",
+        lambda: (train_df, validation_df, None)
+    )
+
+    tracking.run_experiment("test_baseline")
+
+    client = mlflow.MlflowClient()
+
+    runs = client.search_runs(
+        experiment_ids=[experiment.experiment_id]
+    )
+
+    assert len(runs) == 1
+
+    return runs[0]
+
+
+# ==========================================
+# EXPERIMENT INITIALIZATION TESTS
+# ==========================================
+
+def test_initialize_experiment(experiment):
+
+    assert experiment is not None
+
+    assert experiment.name == "test_experiment"
+
+
+def test_artifact_directory_created(experiment):
+
+    assert Path(
+        tracking.ARTIFACT_DIRECTORY
+    ).is_dir()
+
+
+def test_initialize_experiment_no_duplicates(experiment):
+
+    tracking.initialize_experiment()
+
+    existing = mlflow.get_experiment_by_name(
+        "test_experiment"
+    )
+
+    assert (
+        existing.experiment_id
+        == experiment.experiment_id
+    )
+
+
+# ==========================================
+# DATA INTEGRITY TESTS
+# ==========================================
+
+def test_dataset_integrity_failure(
+    experiment,
+    monkeypatch
+):
+
+    monkeypatch.setattr(
+        tracking,
+        "verify_data_integrity",
+        lambda: False
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Dataset integrity verification failed"
+    ):
+        tracking.run_experiment("failed_run")
+
+
+def test_integrity_failure_prevents_training(
+    experiment,
+    monkeypatch
+):
+
+    monkeypatch.setattr(
+        tracking,
+        "verify_data_integrity",
+        lambda: False
+    )
+
+    train_mock = Mock()
+
+    monkeypatch.setattr(
+        tracking,
+        "train_model",
+        train_mock
+    )
+
+    with pytest.raises(RuntimeError):
+        tracking.run_experiment("failed_run")
+
+    train_mock.assert_not_called()
+
+
+def test_failed_run_status(experiment, monkeypatch):
+
+    monkeypatch.setattr(
+        tracking,
+        "verify_data_integrity",
+        lambda: False
+    )
+
+    with pytest.raises(RuntimeError):
+        tracking.run_experiment("failed_run")
+
+    client = mlflow.MlflowClient()
+
+    runs = client.search_runs(
+        experiment_ids=[experiment.experiment_id]
+    )
+
+    assert len(runs) == 1
+
+    assert runs[0].info.status == "FAILED"
+
+
+# ==========================================
+# RUN TESTS
+# ==========================================
+
+def test_run_completed(completed_run):
+
+    assert completed_run.info.status == "FINISHED"
+
+
+def test_run_name(completed_run):
+
+    assert (
+        completed_run.data.tags["mlflow.runName"]
+        == "test_baseline"
+    )
+
+
+def test_run_belongs_to_correct_experiment(
+    experiment,
+    completed_run
+):
+
+    assert (
+        completed_run.info.experiment_id
+        == experiment.experiment_id
+    )
+
+
+# ==========================================
+# PARAMETER LOGGING TESTS
+# ==========================================
+
+def test_dataset_hash_logged(completed_run):
+
+    assert (
+        completed_run.data.params["data_hash"]
+        == "test_dataset_hash.dir"
+    )
+
+
+def test_training_sample_count(completed_run):
+
+    assert int(
+        completed_run.data.params["training_samples"]
+    ) == 30
+
+
+def test_validation_sample_count(completed_run):
+
+    assert int(
+        completed_run.data.params["validation_samples"]
+    ) == 10
+
+
+def test_classifier_name_logged(completed_run):
+
+    assert (
+        completed_run.data.params["classifier"]
+        == "LogisticRegression"
+    )
+
+
+def test_classifier_hyperparameters_logged(
+    completed_run,
+    dataset
+):
+
+    train_df, _ = dataset
+
+    model = train_model(train_df)
+
+    expected_params = (
+        model.named_steps["classifier"].get_params()
+    )
+
+    for name, value in expected_params.items():
+
+        assert name in completed_run.data.params
+
+        assert (
+            completed_run.data.params[name]
+            == str(value)
+        )
+
+
+# ==========================================
+# METRIC LOGGING TESTS
+# ==========================================
+
+def test_all_metrics_logged(
+    completed_run,
+    dataset
+):
+
+    train_df, validation_df = dataset
+
+    model = train_model(train_df)
+
+    expected_metrics = evaluate_model(
+        model,
+        validation_df
+    )
+
+    for name in expected_metrics:
+
+        assert name in completed_run.data.metrics
+
+
+def test_logged_metric_values(
+    completed_run,
+    dataset
+):
+
+    train_df, validation_df = dataset
+
+    model = train_model(train_df)
+
+    expected_metrics = evaluate_model(
+        model,
+        validation_df
+    )
+
+    for name, value in expected_metrics.items():
+
+        assert (
+            completed_run.data.metrics[name]
+            == pytest.approx(value)
+        )
+
+
+def test_confusion_matrix_counts(
+    completed_run,
+    dataset
+):
+
+    _, validation_df = dataset
+
+    metrics = completed_run.data.metrics
+
+    total = (
+        metrics["true_negatives"]
+        + metrics["false_positives"]
+        + metrics["false_negatives"]
+        + metrics["true_positives"]
+    )
+
+    assert total == len(validation_df)
+
+
+# ==========================================
+# MODEL ARTIFACT TESTS
+# ==========================================
+
+def test_model_artifact_exists(completed_run):
+
+    client = mlflow.MlflowClient()
+
+    artifacts = client.list_artifacts(
+        completed_run.info.run_id
+    )
+
+    artifact_names = [
+        artifact.path for artifact in artifacts
+    ]
+
+    assert "model.joblib" in artifact_names
+
+
+def test_model_artifact_download(completed_run):
+
+    model_path = mlflow.artifacts.download_artifacts(
+        run_id=completed_run.info.run_id,
+        artifact_path="model.joblib"
+    )
+
+    assert Path(model_path).is_file()
+
+    assert Path(model_path).stat().st_size > 0
+
+
+def test_saved_model_can_be_loaded(completed_run):
+
+    model_path = mlflow.artifacts.download_artifacts(
+        run_id=completed_run.info.run_id,
+        artifact_path="model.joblib"
+    )
+
+    model = load_model(model_path)
+
+    assert "preprocessor" in model.named_steps
+
+    assert "classifier" in model.named_steps
+
+
+def test_saved_model_predictions(
+    completed_run,
+    dataset
+):
+
+    train_df, validation_df = dataset
+
+    original_model = train_model(train_df)
+
+    model_path = mlflow.artifacts.download_artifacts(
+        run_id=completed_run.info.run_id,
+        artifact_path="model.joblib"
+    )
+
+    loaded_model = load_model(model_path)
+
+    X_validation = validation_df[
+        list(FEATURE_COLUMNS)
+    ]
+
+    expected = original_model.predict_proba(
+        X_validation
+    )
+
+    actual = loaded_model.predict_proba(
+        X_validation
+    )
+
+    assert np.allclose(expected, actual)
+
+
+# ==========================================
+# CONFUSION MATRIX ARTIFACT TESTS
+# ==========================================
+
+def test_confusion_matrix_artifact_exists(
+    completed_run
+):
+
+    client = mlflow.MlflowClient()
+
+    artifacts = client.list_artifacts(
+        completed_run.info.run_id
+    )
+
+    artifact_names = [
+        artifact.path for artifact in artifacts
+    ]
+
+    assert "confusion_matrix.png" in artifact_names
+
+
+def test_confusion_matrix_artifact_download(
+    completed_run
+):
+
+    figure_path = mlflow.artifacts.download_artifacts(
+        run_id=completed_run.info.run_id,
+        artifact_path="confusion_matrix.png"
+    )
+
+    assert Path(figure_path).is_file()
+
+    assert Path(figure_path).stat().st_size > 0
+
+
+# ==========================================
+# MULTIPLE RUN TESTS
+# ==========================================
+
+def test_multiple_runs_same_experiment(
+    completed_run,
+    experiment
+):
+
+    tracking.run_experiment("second_baseline")
+
+    client = mlflow.MlflowClient()
+
+    runs = client.search_runs(
+        experiment_ids=[experiment.experiment_id]
+    )
+
+    assert len(runs) == 2
+
+    for run in runs:
+
+        assert (
+            run.info.experiment_id
+            == experiment.experiment_id
+        )
+
+        assert run.info.status == "FINISHED"
+
+
+def test_multiple_runs_unique_ids(
+    completed_run,
+    experiment
+):
+
+    tracking.run_experiment("second_baseline")
+
+    client = mlflow.MlflowClient()
+
+    runs = client.search_runs(
+        experiment_ids=[experiment.experiment_id]
+    )
+
+    run_ids = {
+        run.info.run_id for run in runs
+    }
+
+    assert len(run_ids) == 2
+
+
+def test_multiple_runs_separate_artifacts(
+    completed_run,
+    experiment
+):
+
+    tracking.run_experiment("second_baseline")
+
+    client = mlflow.MlflowClient()
+
+    runs = client.search_runs(
+        experiment_ids=[experiment.experiment_id]
+    )
+
+    artifact_uris = {
+        run.info.artifact_uri for run in runs
+    }
+
+    assert len(artifact_uris) == 2
