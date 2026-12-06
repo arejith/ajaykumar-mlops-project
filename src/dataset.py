@@ -12,16 +12,17 @@ from src.feature_engineering import (
     select_features,
     split_dataset
 )
+from src.config import HISTORY_YEAR,HISTORY_MONTHS,OBESERVATION_END,VALIDATION_START,TEST_START
 
 logger = logging.getLogger(__name__)
 
 
 def prepare_dataset(
-    year: int = 2025,
-    months: int = 6,
-    observation_end: str = "2025-06-30",
-    validation_start: str = "2025-05-01",
-    test_start: str = "2025-06-01"
+    year: int = HISTORY_YEAR,
+    months: int = HISTORY_MONTHS,
+    observation_end: str = OBESERVATION_END,
+    validation_start: str = VALIDATION_START,
+    test_start: str = TEST_START
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
 
     logger.info("Starting historical dataset preparation")

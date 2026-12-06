@@ -5,6 +5,7 @@ import logging
 import pandas as pd
 import time
 from src.file_utils import check_directory
+from src.config import HISTORY_MONTHS, HISTORY_YEAR
 
 # Setting up directory paths 
 DATA_DIR =Path(__file__).resolve().parents[1] / "data"
@@ -13,8 +14,6 @@ BATCH_DIR = DATA_DIR / "batches"
 # Constant Values
 MAX_RETRIES = 4
 BASE_DELAY = 2
-HISTORY_YEAR = 2025
-TOTAL_HISTORY_MONTH = 6
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +50,7 @@ def read_with_retry(file_path:Path) -> pd.DataFrame:
             time.sleep(delay)
 
 def load_history (year:int = HISTORY_YEAR, 
-                  months :int  = TOTAL_HISTORY_MONTH,
+                  months :int  = HISTORY_MONTHS,
                    dir_path: Path = HISTORY_DIR ):
     if not 1 <= months <= 12:
         logger.error(f"Invalid number of months: {months}")

@@ -2,12 +2,9 @@ import logging
 import pandas as pd
 import numpy as np
 from src.checks import check_dataframe
+from src.config import TARGET_COLUMN,PREDICTION_WINDOW, VALIDATION_START, TEST_START
 
 logger = logging.getLogger(__name__)
-
-
-TARGET_COLUMN = "unplanned_repair_next_14_days"
-PREDICTION_WINDOW = 14
 
 NUMERICAL_FEATURES = (
     "odometer_km",
@@ -203,8 +200,8 @@ def select_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def split_dataset(
     df: pd.DataFrame,
-    validation_start: str = "2025-05-01",
-    test_start: str = "2025-06-01",
+    validation_start: str = VALIDATION_START,
+    test_start: str = TEST_START,
     prediction_window: int = PREDICTION_WINDOW
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
 
