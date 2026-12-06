@@ -66,4 +66,9 @@ HISTORICAL_DVC_FILE = CONFIG["versioning"]["historical_dvc_file"]
 EXPERIMENT_NAME = CONFIG["experiment_tracking"]["experiment_name"]
 TRACKING_URI = CONFIG["experiment_tracking"]["tracking_uri"]
 ARTIFACT_DIRECTORY = CONFIG["experiment_tracking"]["artifact_directory"]
-    
+
+# promotion rule
+MIN_AUC_GAIN = CONFIG["promotion"]["min_auc_gain"]
+### challenger config
+N_ESTIMATORS = CONFIG["model"]["challenger"]["n_estimators"]
+MAX_DEPTH = CONFIG["model"]["challenger"]["max_depth"]

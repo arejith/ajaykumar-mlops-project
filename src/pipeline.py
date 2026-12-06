@@ -87,7 +87,7 @@ def build_model_pipeline(
         params = classifier.get_params(deep = False)
         reproducibility_params = {}
         if "random_state" in params:
-            reproducibility_params["random_states"] = RANDOM_STATE
+            reproducibility_params["random_state"] = RANDOM_STATE
         if "n_jobs" in params:
             reproducibility_params["n_jobs"] = N_JOBS
         classifier.set_params(**reproducibility_params)

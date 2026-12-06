@@ -28,6 +28,11 @@ model:
     max_iter: 1000
     solver : lbfgs
     class_weight : null
+  challenger:
+    name: random_forest
+    n_estimators: 100
+    max_depth : 10
+
 
   classification_threshold : 0.5
 
@@ -42,4 +47,9 @@ experiment_tracking:
   experiment_name : MLOps_final_project
   tracking_uri: sqlite:///mlflow.db
   artifact_directory: mlartifacts
+
+promotion:
+  min_auc_gain: 0.01
+
+
 
