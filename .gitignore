@@ -9,3 +9,9 @@ __pycache__/
 
 # Pytest cache
 .pytest_cache/
+
+# Generated model artifacts
+*.joblib
+
+# Environment secrets
+.env
