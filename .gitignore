@@ -20,3 +20,8 @@ __pycache__/
 
 # Environment secrets
 .env
+
+# MLflow generated files
+/mlruns/
+/mlartifacts/
+/mlflow.db*

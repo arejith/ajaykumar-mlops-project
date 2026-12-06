@@ -1,0 +1,106 @@
+import logging
+from pathlib import Path
+import mlflow
+import matplotlib
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+import numpy as np
+import tempfile
+
+
+from src.config import EXPERIMENT_NAME,TRACKING_URI,ARTIFACT_DIRECTORY
+
+from src.dataset import prepare_dataset
+from src.train import train_model
+from src.evaluate import evaluate_model
+
+from sklearn.metrics import ConfusionMatrixDisplay
+from src.model_io import save_model, MODEL_DIR
+
+from src.get_data_hash import get_data_hash, verify_data_integrity
+
+logger = logging.getLogger(__name__)
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+def initialize_experiment() -> None:
+    mlflow.set_tracking_uri(TRACKING_URI)
+    artifact_dir = PROJECT_ROOT / ARTIFACT_DIRECTORY
+    artifact_dir.mkdir(parents=True, exist_ok= True)
+
+    experiment = mlflow.get_experiment_by_name(EXPERIMENT_NAME)
+    if experiment is None:
+        mlflow.create_experiment(name=EXPERIMENT_NAME ,artifact_location=artifact_dir.as_uri() )
+
+    experiment = mlflow.set_experiment(EXPERIMENT_NAME)
+    logger.info (f" Mlflow has been intialized : {experiment.name}")
+    return None
+
+def run_experiment(run_name: str = "logistic_regression_baseline",classifier=None) -> None:
+
+    with mlflow.start_run(run_name=run_name) as run:
+
+        # Verify dataset integrity
+        if not verify_data_integrity():
+            raise RuntimeError("Dataset integrity verification failed")
+        # Log dataset hash
+        mlflow.log_param("data_hash", get_data_hash())
+        # Prepare dataset
+        train_df, validation_df, _ = prepare_dataset()
+        # Log sample counts
+        mlflow.log_params({"training_samples": len(train_df),"validation_samples": len(validation_df)})
+        # Train model
+        model = train_model(train_df=train_df,classifier=classifier)
+
+        # Log classifier and hyperparameters
+        estimator = model.named_steps["classifier"]
+
+        mlflow.log_param("classifier",estimator.__class__.__name__)
+        mlflow.log_params(estimator.get_params())
+
+        # Evaluate model
+        metrics = evaluate_model(model, validation_df)
+
+        mlflow.log_metrics(metrics)
+
+        # Save versioned model
+        with tempfile.TemporaryDirectory() as temp_dir:
+
+            model_path = save_model(model,path=Path(temp_dir) /  "model.joblib")
+            mlflow.log_artifact(str(model_path))
+
+        # Generate confusion matrix
+        cm = np.array([
+            [
+                metrics["true_negatives"],
+                metrics["false_positives"]
+            ],
+            [
+                metrics["false_negatives"],
+                metrics["true_positives"]
+            ]
+        ])
+
+        display = ConfusionMatrixDisplay(
+            confusion_matrix=cm,
+            display_labels=[0, 1]
+        )
+
+        display.plot(cmap="Blues")
+
+        mlflow.log_figure(display.figure_,"confusion_matrix.png")
+
+        plt.close(display.figure_)
+
+        logger.info(f"Run completed: {run.info.run_id}")
+
+def main():
+
+    logging.basicConfig(level=logging.INFO)
+
+    initialize_experiment()
+
+    run_experiment("logistic_regression_baseline")
+
+if __name__ == "__main__":
+    main()
