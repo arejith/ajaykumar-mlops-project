@@ -1,6 +1,11 @@
 .venv
 raw_files/*
-data/*
+data/history
+data/batches
+
+# creating exception for dvc
+!data/*.dvc
+!data/*.gitignore
 
 # Python cache files
 __pycache__/

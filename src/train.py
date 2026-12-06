@@ -12,6 +12,7 @@ from threadpoolctl import threadpool_limits
 
 from src.dataset import prepare_dataset
 from src.model_io import load_model, save_model
+from src.get_data_hash import get_data_hash, verify_data_integrity
 
 
 
@@ -74,6 +75,13 @@ def train_model(train_df: pd.DataFrame,classifier = None):
 
 def main ():
     logging.basicConfig(level=logging.INFO)
+
+    if not verify_data_integrity():
+        logger.error(f"Historical dataset integrity verification failed")
+        raise RuntimeError("Historical dataset integrity verification failed")
+    # Retrieve dataset version
+    data_hash = get_data_hash()
+    logger.info(f"Training dataset version: {data_hash}")
 
     ### prepare the historical dataset
     train_df,validation_df,test_df = prepare_dataset()
