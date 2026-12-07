@@ -10,7 +10,7 @@ def set_seed(seed: int = RANDOM_STATE) -> None:
         logger.error(f"The seed: {seed} is not an integer")
         raise TypeError(f"Expected seed to be an integer but recieved :{seed}")
 
-    if not seed <= seed <= 2**32:
+    if not seed <= seed < 2**32:
         logger.error(f"seed outside valid range : {seed}")
         raise ValueError(f"Random seed {seed } is outside the valid range")
 
