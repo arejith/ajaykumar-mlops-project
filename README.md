@@ -134,6 +134,114 @@ Run automated tests:
 
     python -m pytest tests/ -q
 
+## Model Registration and Serving
+
+### Model Registry
+
+MLflow Model Registry is used to manage model versions
+and the champion alias.
+
+Registered model: fleet_predictive_maintainance
+
+- Baseline: Logistic Regression, version 2
+- Champion: Random Forest, version 3
+
+Duplicate registration is prevented using the training
+run ID. Existing registered versions are reused.
+
+Rollback and roll-forward were demonstrated by changing
+the champion alias and exporting the selected model.
+
+### Model Serving
+
+FastAPI serves the exported champion model using the
+same fitted preprocessing pipeline used during training.
+
+Endpoints:
+
+- GET /health: Service status and loaded model version.
+- POST /predict: Predict unplanned repair probability
+  within the next 14 days.
+
+The prediction endpoint requires an X-API-Key header.
+API keys are stored in environment variables using a
+local .env file, which is excluded from Git.
+
+Pydantic validates required fields, numerical types,
+categorical values and nullable sensor measurements.
+Unexpected fields, including driver identifiers and
+names, are rejected.
+
+### Execution
+
+Register and export the initial champion:
+
+    python -m src.model_registry
+
+Configure API_KEY in a local .env file.
+
+Start the API:
+
+    python -m uvicorn serve.app:app --host 127.0.0.1 --port 8000
+
+API documentation:
+
+    http://127.0.0.1:8000/docs
+
+Verify serving using actual fleet validation data:
+
+    python -m scripts.verify_serving
+
+### Batch vs API Timing Comparison
+
+The benchmark follows the Week 9 lab approach using
+time.perf_counter() and FastAPI TestClient.
+
+The same 100 validation records were used for all
+three inference methods.
+
+| Method | Average time per record |
+|---|---:|
+| Batch inference | 0.1083 ms |
+| Individual inference | 10.0152 ms |
+| API inference | 12.6565 ms |
+
+- Batch total time: 10.8258 ms
+- Number of records: 100
+- API-to-batch timing ratio: 116.91x
+
+Batch inference is faster because preprocessing and
+prediction overhead are shared across multiple records.
+
+API inference introduces additional validation,
+authentication and request-processing overhead.
+
+The benchmark measures local in-process API latency,
+not network latency or concurrent traffic capacity.
+
+Run the benchmark:
+
+    python -m scripts.benchmark_serving
+
+### Verification and Testing
+
+Offline prediction probability: 0.0389517186958367
+
+API prediction probability: 0.0389517186958367
+
+Absolute difference: 0.0
+
+Authentication, input validation and prediction
+equivalence checks passed using actual validation data.
+
+Automated tests:
+
+- Model registry: 10 passed
+- Model serving: 26 passed
+
+    python -m pytest tests/test_model_registry.py -v
+    python -m pytest tests/test_serving.py -v
+
 **Author:** Ajaykumar Rejith <br>
 **Course Name:** Machine Learning Operations (MLops)<br>
 **Course ID:** ITS - 581<br>

@@ -47,9 +47,13 @@ experiment_tracking:
   experiment_name : MLOps_final_project
   tracking_uri: sqlite:///mlflow.db
   artifact_directory: mlartifacts
+  registered_model_name: fleet_predictive_maintainance
 
 promotion:
   min_auc_gain: 0.01
+
+serving:
+  model_directory: models/serving
 
 
 

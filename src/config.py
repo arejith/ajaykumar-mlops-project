@@ -72,3 +72,9 @@ MIN_AUC_GAIN = CONFIG["promotion"]["min_auc_gain"]
 ### challenger config
 N_ESTIMATORS = CONFIG["model"]["challenger"]["n_estimators"]
 MAX_DEPTH = CONFIG["model"]["challenger"]["max_depth"]
+
+### registered model name
+REGISTERED_MODEL_NAME = CONFIG["experiment_tracking"]["registered_model_name"]
+
+# model serving directry
+SERVING_MODEL_DIRECTORY = CONFIG["serving"]["model_directory"]

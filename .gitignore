@@ -25,3 +25,6 @@ __pycache__/
 /mlruns/
 /mlartifacts/
 /mlflow.db*
+
+# Generated serving artifacts
+/models/serving/
