@@ -11,12 +11,36 @@ import pandas as pd
 from src.config import MONITORING_HISTORY_PATH
 from src.drift import drift_report
 from src.alerts import alert
+import re
+
+from src.experiment_tracking import load_reference_features
 
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 HISTORY_PATH = PROJECT_ROOT / MONITORING_HISTORY_PATH
+def get_champion_history_path(
+    run_id: str,
+    history_path: Path = HISTORY_PATH
+) -> Path:
+
+    if (
+        not isinstance(run_id, str)
+        or not re.fullmatch(r"[a-fA-F0-9]{32}", run_id)
+    ):
+
+        raise ValueError("Invalid champion run ID")
+
+    history_path = Path(history_path)
+
+    champion_history_path = (
+        history_path.parent
+        / run_id
+        / history_path.name
+    )
+
+    return champion_history_path
 
 def load_history(
     path: Path = HISTORY_PATH
@@ -107,7 +131,8 @@ def log_monitoring(
     report: pd.DataFrame,
     window_id: str,
     max_psi: float,
-    decision: str
+    decision: str,
+    champion_run_id: str | None = None
 ) -> None:
 
     with mlflow.start_run(
@@ -118,6 +143,12 @@ def log_monitoring(
             "window_id": window_id,
             "monitoring_decision": decision
         })
+        if champion_run_id is not None:
+
+            mlflow.log_param(
+                "champion_run_id",
+                champion_run_id
+            )
 
         mlflow.log_metric(
             "max_psi",
@@ -149,7 +180,8 @@ def monitor(
     ref: pd.DataFrame,
     cur: pd.DataFrame,
     window_id: str,
-    history_path: Path = HISTORY_PATH
+    history_path: Path = HISTORY_PATH,
+    champion_run_id: str | None = None
 ) -> tuple[pd.DataFrame, float, str]:
 
     # Validate monitoring window
@@ -196,14 +228,15 @@ def monitor(
     # Apply predefined alert policy
     decision = alert(psi_history)
 
-    # Track monitoring results
-    log_monitoring(
-        report,
-        window_id,
-        max_psi,
-        decision
-    )
+    if champion_run_id is None:
 
+        log_monitoring(report,window_id,max_psi,decision)
+
+    else:
+
+        log_monitoring(report,window_id,max_psi,decision,
+            champion_run_id=champion_run_id
+        )
     # Persist monitoring history
     save_history(
         history,
@@ -215,6 +248,48 @@ def monitor(
         f"Window: {window_id} | "
         f"Maximum PSI: {max_psi:.4f} | "
         f"Decision: {decision}"
+    )
+
+    return report, max_psi, decision
+
+def monitor_champion(
+    champion_run_id: str,
+    current_df: pd.DataFrame,
+    window_id: str,
+    history_path: Path = HISTORY_PATH
+) -> tuple[pd.DataFrame, float, str]:
+
+    # STEP 1: Determine champion-specific history path
+
+    champion_history_path = (
+        get_champion_history_path(
+            run_id=champion_run_id,
+            history_path=history_path
+        )
+    )
+
+    # STEP 2: Load champion training features
+
+    reference_df = load_reference_features(
+        champion_run_id
+    )
+
+    logger.info(
+        f"Monitoring champion | "
+        f"Run ID: {champion_run_id} | "
+        f"Window: {window_id} | "
+        f"Reference records: {len(reference_df)} | "
+        f"Current records: {len(current_df)}"
+    )
+
+    # STEP 3: Reuse existing monitoring implementation
+
+    report, max_psi, decision = monitor(
+        ref=reference_df,
+        cur=current_df,
+        window_id=window_id,
+        history_path=champion_history_path,
+        champion_run_id=champion_run_id
     )
 
     return report, max_psi, decision

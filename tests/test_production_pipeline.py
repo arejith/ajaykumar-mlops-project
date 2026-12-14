@@ -38,11 +38,11 @@ def mocked_pipeline(monkeypatch):
         "get_champion": Mock(
             return_value=SimpleNamespace(
                 version="3",
-                run_id="champion_run"
+                run_id="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             )
         ),
 
-        "monitor": Mock(
+        "monitor_champion": Mock(
             return_value=(
                 pd.DataFrame(),
                 0.05,
@@ -79,10 +79,9 @@ def mocked_pipeline(monkeypatch):
 
 def test_initialize_experiment(datasets, mocked_pipeline):
 
-    reference_df, current_df, _, _ = datasets
+    _, current_df, _, _ = datasets
 
     production.production_pipeline(
-        reference_df,
         current_df,
         "2025-07"
     )
@@ -94,7 +93,7 @@ def test_initialize_experiment(datasets, mocked_pipeline):
 
 def test_missing_champion(datasets, mocked_pipeline):
 
-    reference_df, current_df, _, _ = datasets
+    _, current_df, _, _ = datasets
 
     mocked_pipeline["get_champion"].return_value = None
 
@@ -104,12 +103,11 @@ def test_missing_champion(datasets, mocked_pipeline):
     ):
 
         production.production_pipeline(
-            reference_df,
             current_df,
             "2025-07"
         )
 
-    mocked_pipeline["monitor"].assert_not_called()
+    mocked_pipeline["monitor_champion"].assert_not_called()
 
     mocked_pipeline[
         "retrain_candidate"
@@ -122,33 +120,31 @@ def test_missing_champion(datasets, mocked_pipeline):
 
 def test_monitoring_arguments(datasets, mocked_pipeline):
 
-    reference_df, current_df, _, _ = datasets
+    _, current_df, _, _ = datasets
 
     production.production_pipeline(
-        reference_df,
         current_df,
         "2025-07"
     )
 
-    monitoring_mock = mocked_pipeline["monitor"]
+    monitoring_mock = mocked_pipeline["monitor_champion"]
 
     monitoring_mock.assert_called_once()
 
     arguments = monitoring_mock.call_args.kwargs
 
-    assert arguments["ref"] is reference_df
+    assert arguments["champion_run_id"] == "a" * 32
 
-    assert arguments["cur"] is current_df
+    assert arguments["current_df"] is current_df
 
     assert arguments["window_id"] == "2025-07"
 
 
 def test_monitoring_result(datasets, mocked_pipeline):
 
-    reference_df, current_df, _, _ = datasets
+    _, current_df, _, _ = datasets
 
     result = production.production_pipeline(
-        reference_df,
         current_df,
         "2025-07"
     )
@@ -166,10 +162,9 @@ def test_monitoring_result(datasets, mocked_pipeline):
 
 def test_no_persistent_drift(datasets, mocked_pipeline):
 
-    reference_df, current_df, train_df, evaluation_df = datasets
+    _, current_df, train_df, evaluation_df = datasets
 
     result = production.production_pipeline(
-        reference_df,
         current_df,
         "2025-07",
         train_df,
@@ -196,16 +191,15 @@ def test_no_persistent_drift(datasets, mocked_pipeline):
 
 def test_moderate_drift(datasets, mocked_pipeline):
 
-    reference_df, current_df, train_df, evaluation_df = datasets
+    _, current_df, train_df, evaluation_df = datasets
 
-    mocked_pipeline["monitor"].return_value = (
+    mocked_pipeline["monitor_champion"].return_value = (
         pd.DataFrame(),
         0.15,
         "WARN: investigate"
     )
 
     result = production.production_pipeline(
-        reference_df,
         current_df,
         "2025-08",
         train_df,
@@ -246,9 +240,9 @@ def test_retraining_data_unavailable(
     missing_dataset
 ):
 
-    reference_df, current_df, train_df, evaluation_df = datasets
+    _, current_df, train_df, evaluation_df = datasets
 
-    mocked_pipeline["monitor"].return_value = (
+    mocked_pipeline["monitor_champion"].return_value = (
         pd.DataFrame(),
         0.35,
         "ACT: retrain candidate"
@@ -271,7 +265,6 @@ def test_retraining_data_unavailable(
         evaluation_df = pd.DataFrame()
 
     result = production.production_pipeline(
-        reference_df,
         current_df,
         "2025-09",
         train_df,
@@ -296,16 +289,15 @@ def test_retraining_data_unavailable(
 
 def test_candidate_promoted(datasets, mocked_pipeline):
 
-    reference_df, current_df, train_df, evaluation_df = datasets
+    _, current_df, train_df, evaluation_df = datasets
 
-    mocked_pipeline["monitor"].return_value = (
+    mocked_pipeline["monitor_champion"].return_value = (
         pd.DataFrame(),
         0.35,
         "ACT: retrain candidate"
     )
 
     result = production.production_pipeline(
-        reference_df,
         current_df,
         "2025-09",
         train_df,
@@ -326,9 +318,9 @@ def test_candidate_promoted(datasets, mocked_pipeline):
 
 def test_champion_retained(datasets, mocked_pipeline):
 
-    reference_df, current_df, train_df, evaluation_df = datasets
+    _, current_df, train_df, evaluation_df = datasets
 
-    mocked_pipeline["monitor"].return_value = (
+    mocked_pipeline["monitor_champion"].return_value = (
         pd.DataFrame(),
         0.35,
         "ACT: retrain candidate"
@@ -344,7 +336,6 @@ def test_champion_retained(datasets, mocked_pipeline):
     }
 
     result = production.production_pipeline(
-        reference_df,
         current_df,
         "2025-09",
         train_df,
@@ -365,16 +356,15 @@ def test_champion_retained(datasets, mocked_pipeline):
 
 def test_retraining_arguments(datasets, mocked_pipeline):
 
-    reference_df, current_df, train_df, evaluation_df = datasets
+    _, current_df, train_df, evaluation_df = datasets
 
-    mocked_pipeline["monitor"].return_value = (
+    mocked_pipeline["monitor_champion"].return_value = (
         pd.DataFrame(),
         0.35,
         "ACT: retrain candidate"
     )
 
     production.production_pipeline(
-        reference_df,
         current_df,
         "2025-09",
         train_df,
@@ -397,16 +387,15 @@ def test_retraining_arguments(datasets, mocked_pipeline):
 
 def test_retraining_result_preserved(datasets, mocked_pipeline):
 
-    reference_df, current_df, train_df, evaluation_df = datasets
+    _, current_df, train_df, evaluation_df = datasets
 
-    mocked_pipeline["monitor"].return_value = (
+    mocked_pipeline["monitor_champion"].return_value = (
         pd.DataFrame(),
         0.35,
         "ACT: retrain candidate"
     )
 
     result = production.production_pipeline(
-        reference_df,
         current_df,
         "2025-09",
         train_df,
@@ -425,7 +414,7 @@ def test_retraining_result_preserved(datasets, mocked_pipeline):
 
 def test_initialization_failure(datasets, mocked_pipeline):
 
-    reference_df, current_df, _, _ = datasets
+    _, current_df, _, _ = datasets
 
     mocked_pipeline[
         "initialize_experiment"
@@ -437,21 +426,20 @@ def test_initialization_failure(datasets, mocked_pipeline):
     ):
 
         production.production_pipeline(
-            reference_df,
             current_df,
             "2025-07"
         )
 
     mocked_pipeline["get_champion"].assert_not_called()
 
-    mocked_pipeline["monitor"].assert_not_called()
+    mocked_pipeline["monitor_champion"].assert_not_called()
 
 
 def test_monitoring_failure(datasets, mocked_pipeline):
 
-    reference_df, current_df, _, _ = datasets
+    _, current_df, _, _ = datasets
 
-    mocked_pipeline["monitor"].side_effect = RuntimeError(
+    mocked_pipeline["monitor_champion"].side_effect = RuntimeError(
         "Monitoring failed"
     )
 
@@ -461,7 +449,6 @@ def test_monitoring_failure(datasets, mocked_pipeline):
     ):
 
         production.production_pipeline(
-            reference_df,
             current_df,
             "2025-07"
         )
@@ -473,9 +460,9 @@ def test_monitoring_failure(datasets, mocked_pipeline):
 
 def test_retraining_failure(datasets, mocked_pipeline):
 
-    reference_df, current_df, train_df, evaluation_df = datasets
+    _, current_df, train_df, evaluation_df = datasets
 
-    mocked_pipeline["monitor"].return_value = (
+    mocked_pipeline["monitor_champion"].return_value = (
         pd.DataFrame(),
         0.35,
         "ACT: retrain candidate"
@@ -491,7 +478,6 @@ def test_retraining_failure(datasets, mocked_pipeline):
     ):
 
         production.production_pipeline(
-            reference_df,
             current_df,
             "2025-09",
             train_df,
@@ -502,9 +488,9 @@ def test_retraining_failure(datasets, mocked_pipeline):
 
 def test_unknown_alert_decision(datasets, mocked_pipeline):
 
-    reference_df, current_df, _, _ = datasets
+    _, current_df, _, _ = datasets
 
-    mocked_pipeline["monitor"].return_value = (
+    mocked_pipeline["monitor_champion"].return_value = (
         pd.DataFrame(),
         0.35,
         "UNKNOWN"
@@ -516,7 +502,6 @@ def test_unknown_alert_decision(datasets, mocked_pipeline):
     ):
 
         production.production_pipeline(
-            reference_df,
             current_df,
             "2025-07"
         )
@@ -532,7 +517,7 @@ def test_unknown_alert_decision(datasets, mocked_pipeline):
 
 def test_execution_order(datasets, mocked_pipeline):
 
-    reference_df, current_df, train_df, evaluation_df = datasets
+    _, current_df, train_df, evaluation_df = datasets
 
     execution_order = []
 
@@ -541,10 +526,10 @@ def test_execution_order(datasets, mocked_pipeline):
 
         "get_champion": SimpleNamespace(
             version="3",
-            run_id="champion_run"
+            run_id="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         ),
 
-        "monitor": (
+        "monitor_champion": (
             pd.DataFrame(),
             0.35,
             "ACT: retrain candidate"
@@ -572,7 +557,6 @@ def test_execution_order(datasets, mocked_pipeline):
         mock.side_effect = record_execution(name)
 
     production.production_pipeline(
-        reference_df,
         current_df,
         "2025-09",
         train_df,
@@ -583,6 +567,95 @@ def test_execution_order(datasets, mocked_pipeline):
     assert execution_order == [
         "initialize_experiment",
         "get_champion",
-        "monitor",
+        "monitor_champion",
         "retrain_candidate"
     ]
+
+# ==========================================
+# AUTOMATIC CHAMPION SELECTION TESTS
+# ==========================================
+
+def test_monitored_champion_identity(datasets, mocked_pipeline):
+    _, current_df, _, _ = datasets
+
+    result = production.production_pipeline(current_df, "2025-07")
+
+    assert result["monitored_champion_run_id"] == "a" * 32
+    assert result["monitored_champion_version"] == "3"
+    assert result["champion_version"] == "3"
+
+
+def test_pipeline_uses_latest_champion_on_each_call(datasets, mocked_pipeline):
+    _, current_df, _, _ = datasets
+    mocked_pipeline["get_champion"].side_effect = [
+        SimpleNamespace(version="3", run_id="a" * 32),
+        SimpleNamespace(version="4", run_id="b" * 32),
+    ]
+
+    first = production.production_pipeline(current_df, "2025-07")
+    second = production.production_pipeline(current_df, "2025-08")
+
+    calls = mocked_pipeline["monitor_champion"].call_args_list
+    assert len(calls) == 2
+    assert calls[0].kwargs["champion_run_id"] == "a" * 32
+    assert calls[1].kwargs["champion_run_id"] == "b" * 32
+    assert first["monitored_champion_version"] == "3"
+    assert second["monitored_champion_version"] == "4"
+    assert mocked_pipeline["get_champion"].call_count == 2
+
+
+def test_promotion_preserves_monitored_champion_identity(datasets, mocked_pipeline):
+    _, current_df, train_df, evaluation_df = datasets
+    mocked_pipeline["monitor_champion"].return_value = (
+        pd.DataFrame(), 0.35, "ACT: retrain candidate"
+    )
+
+    result = production.production_pipeline(
+        current_df, "2025-09", train_df, evaluation_df, "production_hash.dir"
+    )
+
+    assert result["monitored_champion_run_id"] == "a" * 32
+    assert result["monitored_champion_version"] == "3"
+    assert result["champion_version"] == "4"
+    assert result["promoted"] is True
+
+
+def test_retention_preserves_monitored_champion_identity(datasets, mocked_pipeline):
+    _, current_df, train_df, evaluation_df = datasets
+    mocked_pipeline["monitor_champion"].return_value = (
+        pd.DataFrame(), 0.35, "ACT: retrain candidate"
+    )
+    mocked_pipeline["retrain_candidate"].return_value.update(
+        champion_version="3", promoted=False, decision="KEEP CHAMPION"
+    )
+
+    result = production.production_pipeline(
+        current_df, "2025-09", train_df, evaluation_df, "production_hash.dir"
+    )
+
+    assert result["monitored_champion_run_id"] == "a" * 32
+    assert result["monitored_champion_version"] == result["champion_version"] == "3"
+    assert result["promoted"] is False
+
+
+def test_missing_champion_reference_prevents_retraining(datasets, mocked_pipeline):
+    _, current_df, train_df, evaluation_df = datasets
+    mocked_pipeline["monitor_champion"].side_effect = FileNotFoundError(
+        "Reference artifact missing"
+    )
+
+    with pytest.raises(FileNotFoundError, match="Reference artifact missing"):
+        production.production_pipeline(
+            current_df, "2025-09", train_df, evaluation_df, "production_hash.dir"
+        )
+
+    mocked_pipeline["retrain_candidate"].assert_not_called()
+
+
+def test_pipeline_retrieves_champion_once(datasets, mocked_pipeline):
+    _, current_df, _, _ = datasets
+
+    production.production_pipeline(current_df, "2025-07")
+
+    mocked_pipeline["get_champion"].assert_called_once_with()
+    mocked_pipeline["monitor_champion"].assert_called_once()
