@@ -639,3 +639,320 @@ def test_dataset_preparation_ingestion_failure(
     with pytest.raises(FileNotFoundError):
 
         prepare_dataset()
+
+# ==================================================
+# SHARED FEATURE PREPARATION TESTS
+# ==================================================
+
+@pytest.fixture
+def prepared_features(synthetic_history):
+
+    vehicles, telemetry, repairs = synthetic_history
+
+    return dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry,
+        repairs_dict=repairs,
+        observation_end="2025-06-30"
+    )
+
+
+def test_prepare_features_returns_dataframe(prepared_features):
+
+    assert isinstance(prepared_features, pd.DataFrame)
+
+    assert not prepared_features.empty
+
+
+def test_prepare_features_shape(prepared_features):
+
+    assert prepared_features.shape == (26, 23)
+
+
+def test_prepare_features_columns(prepared_features):
+
+    expected_columns = list(
+        METADATA_COLUMNS
+        + FEATURE_COLUMNS
+        + (TARGET_COLUMN,)
+    )
+
+    assert prepared_features.columns.tolist() == expected_columns
+
+
+def test_prepare_features_preserves_all_observations(
+    prepared_features,
+    synthetic_history
+):
+
+    _, telemetry, _ = synthetic_history
+
+    expected_count = sum(
+        len(df) for df in telemetry.values()
+    )
+
+    assert len(prepared_features) == expected_count
+
+
+def test_prepare_features_preserves_immature_targets(
+    prepared_features
+):
+
+    observation_end = pd.Timestamp("2025-06-30")
+
+    incomplete_window = (
+        prepared_features["date"]
+        + pd.Timedelta(days=PREDICTION_WINDOW)
+        > observation_end
+    )
+
+    immature_records = prepared_features[
+        incomplete_window
+    ]
+
+    assert len(immature_records) == 4
+
+    assert immature_records[TARGET_COLUMN].isna().all()
+
+
+def test_prepare_features_mature_targets(prepared_features):
+
+    observation_end = pd.Timestamp("2025-06-30")
+
+    complete_window = (
+        prepared_features["date"]
+        + pd.Timedelta(days=PREDICTION_WINDOW)
+        <= observation_end
+    )
+
+    mature_records = prepared_features[
+        complete_window
+    ]
+
+    assert len(mature_records) == 22
+
+    assert mature_records[TARGET_COLUMN].notna().all()
+
+    assert mature_records[TARGET_COLUMN].isin([0, 1]).all()
+
+
+def test_prepare_features_preserves_split_boundary_records(
+    prepared_features
+):
+
+    boundary_dates = pd.to_datetime([
+        "2025-04-17",
+        "2025-05-18"
+    ])
+
+    records = prepared_features[
+        prepared_features["date"].isin(boundary_dates)
+    ]
+
+    assert len(records) == 4
+
+
+def test_prepare_features_no_historical_ingestion(
+    monkeypatch,
+    synthetic_history
+):
+
+    def fail_load_history(*args, **kwargs):
+
+        pytest.fail(
+            "prepare_features must not load historical data"
+        )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "load_history",
+        fail_load_history
+    )
+
+    vehicles, telemetry, repairs = synthetic_history
+
+    result = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry,
+        repairs_dict=repairs,
+        observation_end="2025-06-30"
+    )
+
+    assert not result.empty
+
+
+def test_prepare_features_no_chronological_splitting(
+    monkeypatch,
+    synthetic_history
+):
+
+    def fail_split_dataset(*args, **kwargs):
+
+        pytest.fail(
+            "prepare_features must not split datasets"
+        )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "split_dataset",
+        fail_split_dataset
+    )
+
+    vehicles, telemetry, repairs = synthetic_history
+
+    result = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry,
+        repairs_dict=repairs,
+        observation_end="2025-06-30"
+    )
+
+    assert len(result) == 26
+
+
+# ==================================================
+# SHARED FEATURE VALIDATION TESTS
+# ==================================================
+
+def test_prepare_features_invalid_vehicle_schema(
+    synthetic_history
+):
+
+    vehicles, telemetry, repairs = synthetic_history
+
+    vehicles = vehicles.drop(columns=["fuel_type"])
+
+    with pytest.raises(ValueError):
+
+        dataset_module.prepare_features(
+            vehicles=vehicles,
+            telemetry_dict=telemetry,
+            repairs_dict=repairs,
+            observation_end="2025-06-30"
+        )
+
+
+def test_prepare_features_invalid_vehicle_reference(
+    synthetic_history
+):
+
+    vehicles, telemetry, repairs = synthetic_history
+
+    telemetry["2025-01"].loc[
+        0, "vehicle_id"
+    ] = "V999"
+
+    with pytest.raises(ValueError):
+
+        dataset_module.prepare_features(
+            vehicles=vehicles,
+            telemetry_dict=telemetry,
+            repairs_dict=repairs,
+            observation_end="2025-06-30"
+        )
+
+
+def test_prepare_features_unexpected_column(
+    synthetic_history
+):
+
+    vehicles, telemetry, repairs = synthetic_history
+
+    telemetry["2025-01"]["unexpected_column"] = "unknown"
+
+    with pytest.raises(ValueError):
+
+        dataset_module.prepare_features(
+            vehicles=vehicles,
+            telemetry_dict=telemetry,
+            repairs_dict=repairs,
+            observation_end="2025-06-30"
+        )
+
+
+# ==================================================
+# PRIVACY TESTS
+# ==================================================
+
+def test_prepare_features_no_pii(prepared_features):
+
+    prohibited_columns = {
+        "driver_id",
+        "driver_name"
+    }
+
+    assert prohibited_columns.isdisjoint(
+        prepared_features.columns
+    )
+
+
+def test_prepare_features_no_repair_information(
+    prepared_features
+):
+
+    prohibited_columns = {
+        "repair_id",
+        "repair_date",
+        "repair_type",
+        "planned",
+        "cost_usd",
+        "downtime_days"
+    }
+
+    assert prohibited_columns.isdisjoint(
+        prepared_features.columns
+    )
+
+
+# ==================================================
+# HISTORICAL DELEGATION TEST
+# ==================================================
+
+def test_prepare_dataset_reuses_prepare_features(
+    monkeypatch,
+    mocked_history
+):
+
+    original_prepare_features = (
+        dataset_module.prepare_features
+    )
+
+    received = {}
+
+    def tracked_prepare_features(
+        vehicles,
+        telemetry_dict,
+        repairs_dict,
+        observation_end
+    ):
+
+        received["calls"] = received.get("calls", 0) + 1
+
+        received["observation_end"] = observation_end
+
+        return original_prepare_features(
+            vehicles=vehicles,
+            telemetry_dict=telemetry_dict,
+            repairs_dict=repairs_dict,
+            observation_end=observation_end
+        )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "prepare_features",
+        tracked_prepare_features
+    )
+
+    train, validation, test = prepare_dataset()
+
+    assert received["calls"] == 1
+
+    assert pd.Timestamp(
+        received["observation_end"]
+    ) == pd.Timestamp("2025-06-30")
+
+    assert train.shape == (10, 23)
+
+    assert validation.shape == (4, 23)
+
+    assert test.shape == (4, 23)
