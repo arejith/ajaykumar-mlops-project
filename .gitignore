@@ -1,30 +1,56 @@
-.venv
-raw_files/*
-data/history
-data/batches
+# ==========================================
+# PRODUCTION DATA
+# ==========================================
 
-# creating exception for dvc
-!data/*.dvc
-!data/*.gitignore
+/data/incoming/
+/data/accepted/
+/data/quarantine/
+/data/batches/
 
-# Python cache files
-__pycache__/
-*.pyc
-*.pyo
+# Production dataset snapshots
+# Preserve DVC pointer files
+/data/production/**/*
+!/data/production/**/
+!/data/production/**/*.dvc
+!/data/production/**/.gitignore
 
-# Pytest cache
-.pytest_cache/
+# ==========================================
+# GENERATED ARTIFACTS
+# ==========================================
 
-# Generated model artifacts
-*.joblib
-
-# Environment secrets
-.env
-
-# MLflow generated files
-/mlruns/
+/artifacts/
 /mlartifacts/
-/mlflow.db*
+/mlruns/
+/mlflow.db
+/mlflow.db-shm
+/mlflow.db-wal
 
-# Generated serving artifacts
+# Generated models
 /models/serving/
+
+# ==========================================
+# PYTHON ENVIRONMENT AND CACHE
+# ==========================================
+
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ==========================================
+# LOCAL CONFIGURATION AND SECRETS
+# ==========================================
+
+.env
+.env.*
+!.env.example
+.dvc/config.local
+
+# Prefect local files
+.prefect/
+
+# IDE configuration
+.vscode/
+.idea/
