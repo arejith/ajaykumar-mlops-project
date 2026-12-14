@@ -55,5 +55,7 @@ promotion:
 serving:
   model_directory: models/serving
 
-
-
+monitoring:
+  psi_warning_threshold : 0.10
+  psi_action_threshold : 0.25
+  consecutive_windows : 2

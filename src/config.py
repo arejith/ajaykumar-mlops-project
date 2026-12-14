@@ -78,3 +78,8 @@ REGISTERED_MODEL_NAME = CONFIG["experiment_tracking"]["registered_model_name"]
 
 # model serving directry
 SERVING_MODEL_DIRECTORY = CONFIG["serving"]["model_directory"]
+
+# monitoring configuration
+PSI_WARNING_THRESHOLD = CONFIG['monitoring']["psi_warning_threshold"]
+PSI_ACTION_THRESHOLD = CONFIG["monitoring"]["psi_action_threshold"]
+CONSECUTIVE_WINDOWS = CONFIG["monitoring"]["consecutive_windows"]
