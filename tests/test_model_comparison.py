@@ -324,7 +324,7 @@ def test_comparison_parameters_logged(setup_comparison):
     "challenger_data_hash": "test_hash.dir",
     "comparison_type": "historical",
     "validation_samples": 4,
-    "min_auc_gain": 0.01
+    "min_auc_gain": 0.02
     })
 
 
