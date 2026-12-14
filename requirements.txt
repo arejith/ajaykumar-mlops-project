@@ -76,7 +76,6 @@ graphene==3.4.3
 graphql-core==3.2.14
 graphql-relay==3.2.0
 graphviz==0.21
-great_expectations==1.25.0
 greenlet==3.5.6
 griffe==2.4.1
 griffecli==2.4.1

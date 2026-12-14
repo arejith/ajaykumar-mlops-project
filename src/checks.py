@@ -1,6 +1,5 @@
 import logging
 import pandas as pd
-import great_expectations as gx
 
 logger = logging.getLogger(__name__)
 
