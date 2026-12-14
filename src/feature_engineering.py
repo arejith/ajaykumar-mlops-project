@@ -216,48 +216,116 @@ def select_features(
 def split_dataset(
     df: pd.DataFrame,
     validation_start: str = VALIDATION_START,
-    test_start: str = TEST_START,
+    test_start: str | None = TEST_START,
     prediction_window: int = PREDICTION_WINDOW
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+) -> (
+    tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]
+    | tuple[pd.DataFrame, pd.DataFrame]
+):
 
     check_dataframe(df)
 
     validation_start = pd.Timestamp(validation_start)
-    test_start = pd.Timestamp(test_start)
 
-    if validation_start >= test_start:
-        raise ValueError("Invalid chronological split dates")
+    if pd.isna(validation_start):
+
+        raise ValueError(
+            "Invalid chronological split dates"
+        )
+
+    if test_start is not None:
+
+        test_start = pd.Timestamp(test_start)
+
+        if (
+            pd.isna(test_start)
+            or validation_start >= test_start
+        ):
+
+            raise ValueError(
+                "Invalid chronological split dates"
+            )
 
     if prediction_window <= 0:
-        raise ValueError("Invalid prediction window")
+
+        raise ValueError(
+            "Invalid prediction window"
+        )
 
     # Exclude unknown targets
-    df = df.dropna(subset=[TARGET_COLUMN])
+
+    df = df.dropna(
+        subset=[TARGET_COLUMN]
+    )
 
     # Calculate prediction window ending dates
+
     window_end = (
         df["date"]
-        + pd.Timedelta(days=prediction_window)
+        + pd.Timedelta(
+            days=prediction_window
+        )
     )
 
     # Training dataset
+
     train_df = df[
         window_end < validation_start
     ].copy()
 
-    # Validation dataset
+    # ==========================================
+    # PRODUCTION TWO-WAY SPLITTING
+    # ==========================================
+
+    if test_start is None:
+
+        evaluation_df = df[
+            df["date"] >= validation_start
+        ].copy()
+
+        if train_df.empty or evaluation_df.empty:
+
+            raise ValueError(
+                "One or more dataset splits are empty"
+            )
+
+        excluded_count = (
+            len(df)
+            - len(train_df)
+            - len(evaluation_df)
+        )
+
+        logger.info(
+            f"Production chronological splitting completed | "
+            f"Training records: {len(train_df)} | "
+            f"Evaluation records: {len(evaluation_df)} | "
+            f"Excluded boundary records: {excluded_count}"
+        )
+
+        return train_df, evaluation_df
+
+    # ==========================================
+    # HISTORICAL THREE-WAY SPLITTING
+    # ==========================================
+
     validation_df = df[
         (df["date"] >= validation_start)
         & (window_end < test_start)
     ].copy()
 
-    # Testing dataset
     test_df = df[
         df["date"] >= test_start
     ].copy()
 
-    if train_df.empty or validation_df.empty or test_df.empty:
-        raise ValueError("One or more dataset splits are empty")
+    if (
+        train_df.empty
+        or validation_df.empty
+        or test_df.empty
+    ):
+
+        raise ValueError(
+            "One or more dataset splits are empty"
+        )
 
     excluded_count = (
         len(df)
