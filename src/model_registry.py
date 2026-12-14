@@ -15,6 +15,38 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 logger = logging.getLogger(__name__)
 
+from mlflow.exceptions import MlflowException
+
+
+def get_champion():
+
+    client = MlflowClient()
+
+    try:
+
+        champion = client.get_model_version_by_alias(
+            REGISTERED_MODEL_NAME,
+            "champion"
+        )
+
+        logger.info(
+            f"Existing champion found | "
+            f"Version: {champion.version} | "
+            f"Run ID: {champion.run_id}"
+        )
+
+        return champion
+
+    except MlflowException as e:
+
+        if e.error_code == "RESOURCE_DOES_NOT_EXIST":
+
+            logger.info("No champion registered")
+
+            return None
+
+        raise
+
 def register_model(run_id: str) -> str:
    
 
