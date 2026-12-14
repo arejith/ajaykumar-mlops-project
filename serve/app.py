@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
 
 from pydantic import (
     BaseModel,
@@ -239,6 +240,13 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+@app.get("/", include_in_schema=False)
+def dashboard():
+
+    return FileResponse(
+        PROJECT_ROOT / "serve" / "dashboard.html",
+        media_type="text/html"
+    )
 
 # ============================================================
 # AUTHENTICATION
