@@ -813,3 +813,426 @@ def test_production_missing_dataset_hash(
         )
 
     train_mock.assert_not_called()
+
+# ==========================================
+# TRAINING REFERENCE ARTIFACT TESTS
+# ==========================================
+
+def test_reference_artifact_exists(completed_run):
+
+    client = mlflow.MlflowClient()
+
+    artifacts = client.list_artifacts(
+        completed_run.info.run_id
+    )
+
+    artifact_names = [
+        artifact.path
+        for artifact in artifacts
+    ]
+
+    assert "reference_features.csv" in artifact_names
+
+
+def test_reference_dataset_loaded(completed_run):
+
+    reference_df = tracking.load_reference_features(
+        completed_run.info.run_id
+    )
+
+    assert isinstance(reference_df, pd.DataFrame)
+
+    assert not reference_df.empty
+
+
+def test_reference_feature_columns(completed_run):
+
+    reference_df = tracking.load_reference_features(
+        completed_run.info.run_id
+    )
+
+    assert list(reference_df.columns) == list(
+        FEATURE_COLUMNS
+    )
+
+
+def test_reference_training_row_count(
+    completed_run,
+    dataset
+):
+
+    train_df, _ = dataset
+
+    reference_df = tracking.load_reference_features(
+        completed_run.info.run_id
+    )
+
+    assert len(reference_df) == len(train_df)
+
+
+def test_reference_matches_training_data(
+    completed_run,
+    dataset
+):
+
+    train_df, _ = dataset
+
+    expected = train_df[
+        list(FEATURE_COLUMNS)
+    ].reset_index(drop=True)
+
+    actual = tracking.load_reference_features(
+        completed_run.info.run_id
+    )
+
+    pd.testing.assert_frame_equal(
+        actual,
+        expected,
+        check_dtype=False,
+        check_exact=False,
+        rtol=1e-10,
+        atol=1e-12
+    )
+
+
+def test_reference_excludes_target(completed_run):
+
+    reference_df = tracking.load_reference_features(
+        completed_run.info.run_id
+    )
+
+    assert TARGET_COLUMN not in reference_df.columns
+
+
+def test_reference_excludes_validation_data(
+    completed_run,
+    dataset
+):
+
+    train_df, validation_df = dataset
+
+    reference_df = tracking.load_reference_features(
+        completed_run.info.run_id
+    )
+
+    assert len(reference_df) == len(train_df)
+
+    assert len(reference_df) != (
+        len(train_df) + len(validation_df)
+    )
+
+
+def test_reference_excludes_metadata_and_pii(
+    experiment,
+    dataset
+):
+
+    train_df, validation_df = dataset
+
+    train_df = train_df.copy()
+
+    train_df["vehicle_id"] = "V001"
+
+    train_df["driver_id"] = "D001"
+
+    train_df["driver_name"] = "Synthetic Driver"
+
+    train_df["date"] = "2025-01-01"
+
+    run_id = tracking.run_experiment(
+        run_name="reference_privacy_test",
+        train_df=train_df,
+        validation_df=validation_df,
+        data_hash="synthetic_hash"
+    )
+
+    reference_df = tracking.load_reference_features(
+        run_id
+    )
+
+    excluded_columns = {
+        "vehicle_id",
+        "driver_id",
+        "driver_name",
+        "date",
+        TARGET_COLUMN
+    }
+
+    assert excluded_columns.isdisjoint(
+        reference_df.columns
+    )
+
+
+def test_reference_preserves_missing_values(
+    experiment,
+    dataset
+):
+
+    train_df, validation_df = dataset
+
+    train_df = train_df.copy()
+
+    column = NUMERICAL_FEATURES[0]
+
+    train_df.loc[
+        train_df.index[0],
+        column
+    ] = np.nan
+
+    run_id = tracking.run_experiment(
+        run_name="reference_missing_values_test",
+        train_df=train_df,
+        validation_df=validation_df,
+        data_hash="synthetic_hash"
+    )
+
+    reference_df = tracking.load_reference_features(
+        run_id
+    )
+
+    assert reference_df[column].isna().sum() == 1
+
+
+def test_production_reference_saved(
+    experiment,
+    dataset,
+    monkeypatch
+):
+
+    train_df, validation_df = dataset
+
+    historical_loader = Mock(
+        side_effect=AssertionError(
+            "Historical dataset should not be loaded"
+        )
+    )
+
+    monkeypatch.setattr(
+        tracking,
+        "prepare_dataset",
+        historical_loader
+    )
+
+    run_id = tracking.run_experiment(
+        run_name="production_reference_test",
+        train_df=train_df,
+        validation_df=validation_df,
+        data_hash="production_hash"
+    )
+
+    reference_df = tracking.load_reference_features(
+        run_id
+    )
+
+    expected = train_df[
+        list(FEATURE_COLUMNS)
+    ].reset_index(drop=True)
+
+    pd.testing.assert_frame_equal(
+        reference_df,
+        expected,
+        check_dtype=False,
+        check_exact=False
+    )
+
+    historical_loader.assert_not_called()
+
+
+def test_reference_isolated_between_model_runs(
+    experiment,
+    dataset
+):
+
+    train_df, validation_df = dataset
+
+    first_run_id = tracking.run_experiment(
+        run_name="first_model",
+        train_df=train_df,
+        validation_df=validation_df,
+        data_hash="first_hash"
+    )
+
+    second_train_df = train_df.copy()
+
+    column = NUMERICAL_FEATURES[0]
+
+    second_train_df[column] += 100
+
+    second_run_id = tracking.run_experiment(
+        run_name="second_model",
+        train_df=second_train_df,
+        validation_df=validation_df,
+        data_hash="second_hash"
+    )
+
+    first_reference = tracking.load_reference_features(
+        first_run_id
+    )
+
+    second_reference = tracking.load_reference_features(
+        second_run_id
+    )
+
+    assert first_run_id != second_run_id
+
+    np.testing.assert_allclose(
+        second_reference[column].to_numpy(),
+        first_reference[column].to_numpy() + 100
+    )
+
+
+# ==========================================
+# REFERENCE LOADING FAILURE TESTS
+# ==========================================
+
+@pytest.mark.parametrize(
+    "run_id",
+    [
+        None,
+        "",
+        "   ",
+        123
+    ]
+)
+def test_invalid_reference_run_id(run_id):
+
+    with pytest.raises(
+        ValueError,
+        match="Invalid model run ID"
+    ):
+
+        tracking.load_reference_features(run_id)
+
+
+def test_missing_reference_artifact(experiment):
+
+    with mlflow.start_run(
+        run_name="missing_reference"
+    ) as run:
+
+        run_id = run.info.run_id
+
+    with pytest.raises(
+        mlflow.exceptions.MlflowException
+    ):
+
+        tracking.load_reference_features(run_id)
+
+
+def test_empty_reference_dataset(experiment):
+
+    empty_df = pd.DataFrame(
+        columns=list(FEATURE_COLUMNS)
+    )
+
+    with mlflow.start_run(
+        run_name="empty_reference"
+    ) as run:
+
+        mlflow.log_text(
+            empty_df.to_csv(index=False),
+            "reference_features.csv"
+        )
+
+        run_id = run.info.run_id
+
+    with pytest.raises(
+        ValueError,
+        match="Reference dataset is empty"
+    ):
+
+        tracking.load_reference_features(run_id)
+
+
+def test_reference_missing_feature(
+    experiment,
+    dataset
+):
+
+    train_df, _ = dataset
+
+    invalid_reference = train_df[
+        list(FEATURE_COLUMNS)
+    ].drop(
+        columns=[NUMERICAL_FEATURES[0]]
+    )
+
+    with mlflow.start_run(
+        run_name="missing_reference_feature"
+    ) as run:
+
+        mlflow.log_text(
+            invalid_reference.to_csv(index=False),
+            "reference_features.csv"
+        )
+
+        run_id = run.info.run_id
+
+    with pytest.raises(
+        ValueError,
+        match="Reference dataset feature schema mismatch"
+    ):
+
+        tracking.load_reference_features(run_id)
+
+
+def test_reference_unexpected_feature(
+    experiment,
+    dataset
+):
+
+    train_df, _ = dataset
+
+    invalid_reference = train_df[
+        list(FEATURE_COLUMNS)
+    ].copy()
+
+    invalid_reference["unexpected_feature"] = 1
+
+    with mlflow.start_run(
+        run_name="unexpected_reference_feature"
+    ) as run:
+
+        mlflow.log_text(
+            invalid_reference.to_csv(index=False),
+            "reference_features.csv"
+        )
+
+        run_id = run.info.run_id
+
+    with pytest.raises(
+        ValueError,
+        match="Reference dataset feature schema mismatch"
+    ):
+
+        tracking.load_reference_features(run_id)
+
+
+def test_reference_incorrect_column_order(
+    experiment,
+    dataset
+):
+
+    train_df, _ = dataset
+
+    invalid_reference = train_df[
+        list(reversed(FEATURE_COLUMNS))
+    ]
+
+    with mlflow.start_run(
+        run_name="incorrect_reference_order"
+    ) as run:
+
+        mlflow.log_text(
+            invalid_reference.to_csv(index=False),
+            "reference_features.csv"
+        )
+
+        run_id = run.info.run_id
+
+    with pytest.raises(
+        ValueError,
+        match="Reference dataset feature schema mismatch"
+    ):
+
+        tracking.load_reference_features(run_id)
