@@ -982,4 +982,37 @@ def test_invalid_optional_sensor_reading(
     assert response.status_code == 422
 
     mock_model.predict_proba.assert_not_called()
-    
+
+# ============================================================
+# DASHBOARD TESTS
+# ============================================================
+
+def test_dashboard_available(client):
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+
+    assert "text/html" in response.headers["content-type"]
+
+
+def test_dashboard_api_integration(client):
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+
+    content = response.text
+
+    assert "/predict" in content
+    assert "/health" in content
+    assert "/model-info" in content
+
+
+def test_dashboard_without_api_key(client, monkeypatch):
+
+    monkeypatch.delenv("API_KEY", raising=False)
+
+    response = client.get("/")
+
+    assert response.status_code == 200    
