@@ -7,13 +7,15 @@ from src.promotion import should_promote
     "champion_auc, challenger_auc, expected",
     [
         (0.70, 0.72, True),
-        (0.70, 0.71, True),
+        (0.70, 0.71, False),
         (0.70, 0.705, False),
         (0.70, 0.70, False),
         (0.70, 0.65, False),
-        (0.80, 0.81, True),
-        (0.80, 0.8099, False),
-        (0.99, 1.00, True)
+        (0.80, 0.82, True),
+        (0.80, 0.8199, False),
+        (0.99, 1.00, False),
+        (0.98, 1.00, True),
+        (0.70, 0.7201, True)
     ]
 )
 def test_should_promote(

@@ -50,7 +50,7 @@ experiment_tracking:
   registered_model_name: fleet_predictive_maintainance
 
 promotion:
-  min_auc_gain: 0.01
+  min_auc_gain: 0.02
 
 serving:
   model_directory: models/serving
