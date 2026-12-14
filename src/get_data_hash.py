@@ -41,7 +41,7 @@ def get_data_hash(dvc_file_path: str| Path = DVC_FILE_PATH) -> str:
     logger.info(f"Dataset hash: {get_hash} ")    
     return get_hash
 
-def verify_data_integrity(dvc_file_path:str | Path = DVC_FILE_PATH) -> str:
+def verify_data_integrity(dvc_file_path:str | Path = DVC_FILE_PATH) -> bool:
     path = Path(dvc_file_path).resolve()
 
     if not path.is_file():

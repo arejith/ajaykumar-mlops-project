@@ -96,6 +96,7 @@ def run_experiment(run_name: str = "logistic_regression_baseline",classifier=Non
         plt.close(display.figure_)
 
         logger.info(f"Run completed: {run.info.run_id}")
+        return run.info.run_id
 
 def main():
 
