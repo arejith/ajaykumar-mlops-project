@@ -243,8 +243,8 @@ def standardize_numerical_values(df: pd.DataFrame,
         if dtype not in ('numeric','integer'):
             continue
         if column not in df.columns:
-            logger.error("Numerical Column: {column} not found")
-            raise ValueError("Expected Numerical Column : {column}")
+            logger.error(f"Numerical Column: {column} not found")
+            raise ValueError(f"Expected Numerical Column : {column}")
 
         original_values = df[column]
 

@@ -204,50 +204,69 @@ def validate_incoming_batch(
         strict=True
     )
 
-    clean_telemetry = preprocess_dataset(
-        telemetry,
-        "telemetry"
-    )
+    # Validate telemetry dataset
 
-    clean_repairs = preprocess_dataset(
-        repairs,
-        "repairs"
-    )
+    try:
 
-    validate_dataset(
-        clean_telemetry,
-        "telemetry",
-        ref_df=clean_vehicles,
-        strict=True
-    )
-
-    validate_dataset(
-        clean_repairs,
-        "repairs",
-        ref_df=clean_vehicles,
-        strict=True
-    )
-
-    if clean_telemetry.empty:
-
-        raise ValueError(
-            "Incoming telemetry dataset is empty"
+        clean_telemetry = preprocess_dataset(
+            telemetry,
+            "telemetry"
         )
 
-    validate_batch_period(
-        clean_telemetry,
-        "date",
-        month_id
-    )
+        validate_dataset(
+            clean_telemetry,
+            "telemetry",
+            ref_df=clean_vehicles,
+            strict=True
+        )
 
-    validate_batch_period(
-        clean_repairs,
-        "repair_date",
-        month_id
-    )
+        if clean_telemetry.empty:
+
+            raise ValueError(
+                "Incoming telemetry dataset is empty"
+            )
+
+        validate_batch_period(
+            clean_telemetry,
+            "date",
+            month_id
+        )
+
+    except ValueError as error:
+
+        raise ValueError(
+            f"telemetry_{month_id}.csv: {error}"
+        ) from error
+
+    # Validate repairs dataset
+
+    try:
+
+        clean_repairs = preprocess_dataset(
+            repairs,
+            "repairs"
+        )
+
+        validate_dataset(
+            clean_repairs,
+            "repairs",
+            ref_df=clean_vehicles,
+            strict=True
+        )
+
+        validate_batch_period(
+            clean_repairs,
+            "repair_date",
+            month_id
+        )
+
+    except ValueError as error:
+
+        raise ValueError(
+            f"repairs_{month_id}.csv: {error}"
+        ) from error
 
     return clean_telemetry, clean_repairs
-
 
 # ==========================================
 # PROCESS INDIVIDUAL BATCH
