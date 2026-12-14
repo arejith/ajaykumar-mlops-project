@@ -1,4 +1,4 @@
-
+import numpy as np
 import pytest
 import pandas as pd
 
@@ -608,4 +608,177 @@ def test_splits_do_not_overlap(
 
     assert validation_indices.isdisjoint(
         test_indices
+    )
+
+# ==========================================
+# UNLABELLED FEATURE SELECTION TESTS
+# ==========================================
+
+@pytest.fixture
+def unlabelled_features_df():
+
+    data = {
+        column: [1.0, 2.0, 3.0]
+        for column in NUMERICAL_FEATURES
+    }
+
+    for column in CATEGORICAL_FEATURES:
+
+        data[column] = ["category"] * 3
+
+    data["vehicle_id"] = [
+        "V001", "V002", "V003"
+    ]
+
+    data["date"] = pd.to_datetime([
+        "2025-07-01",
+        "2025-07-02",
+        "2025-07-03"
+    ])
+
+    return pd.DataFrame(data)
+
+
+def test_select_features_without_target(
+    unlabelled_features_df
+):
+
+    result = select_features(
+        unlabelled_features_df,
+        include_target=False
+    )
+
+    assert result.shape == (3, 22)
+
+    assert TARGET_COLUMN not in result.columns
+
+
+def test_unlabelled_feature_column_order(
+    unlabelled_features_df
+):
+
+    result = select_features(
+        unlabelled_features_df,
+        include_target=False
+    )
+
+    expected = (
+        ["vehicle_id", "date"]
+        + list(FEATURE_COLUMNS)
+    )
+
+    assert list(result.columns) == expected
+
+
+def test_default_selection_requires_target(
+    unlabelled_features_df
+):
+
+    with pytest.raises(ValueError):
+
+        select_features(
+            unlabelled_features_df
+        )
+
+
+def test_unlabelled_selection_removes_target(
+    unlabelled_features_df
+):
+
+    unlabelled_features_df[TARGET_COLUMN] = [
+        0, 1, 0
+    ]
+
+    result = select_features(
+        unlabelled_features_df,
+        include_target=False
+    )
+
+    assert TARGET_COLUMN not in result.columns
+
+
+def test_unlabelled_selection_missing_feature(
+    unlabelled_features_df
+):
+
+    invalid_df = unlabelled_features_df.drop(
+        columns=[NUMERICAL_FEATURES[0]]
+    )
+
+    with pytest.raises(ValueError):
+
+        select_features(
+            invalid_df,
+            include_target=False
+        )
+
+
+def test_unlabelled_selection_missing_metadata(
+    unlabelled_features_df
+):
+
+    invalid_df = unlabelled_features_df.drop(
+        columns=["vehicle_id"]
+    )
+
+    with pytest.raises(ValueError):
+
+        select_features(
+            invalid_df,
+            include_target=False
+        )
+
+
+def test_unlabelled_selection_excludes_pii(
+    unlabelled_features_df
+):
+
+    unlabelled_features_df["driver_id"] = "D001"
+
+    unlabelled_features_df["driver_name"] = (
+        "Synthetic Driver"
+    )
+
+    result = select_features(
+        unlabelled_features_df,
+        include_target=False
+    )
+
+    assert "driver_id" not in result.columns
+
+    assert "driver_name" not in result.columns
+
+
+def test_unlabelled_selection_preserves_missing_values(
+    unlabelled_features_df
+):
+
+    column = NUMERICAL_FEATURES[0]
+
+    unlabelled_features_df.loc[0, column] = np.nan
+
+    result = select_features(
+        unlabelled_features_df,
+        include_target=False
+    )
+
+    assert result[column].isna().sum() == 1
+
+
+def test_unlabelled_selection_does_not_modify_input(
+    unlabelled_features_df
+):
+
+    original = unlabelled_features_df.copy(deep=True)
+
+    result = select_features(
+        unlabelled_features_df,
+        include_target=False
+    )
+
+    result.loc[0, NUMERICAL_FEATURES[0]] = 999
+
+    pd.testing.assert_frame_equal(
+        unlabelled_features_df,
+        original
     )
