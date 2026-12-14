@@ -1330,3 +1330,864 @@ def test_unlabelled_features_empty_month_dictionary(
             telemetry_dict={},
             include_target=False
         )
+
+# ==========================================
+# PRODUCTION DATASET PREPARATION TESTS
+# ==========================================
+
+@pytest.fixture
+def synthetic_production(synthetic_history):
+
+    vehicles, historical_telemetry, historical_repairs = (
+        synthetic_history
+    )
+
+    telemetry_dict = historical_telemetry.copy()
+
+    repairs_dict = historical_repairs.copy()
+
+    template = (
+        historical_telemetry["2025-01"]
+        .iloc[[0]]
+        .copy()
+    )
+
+    production_rows = []
+
+    for date in pd.to_datetime([
+        "2025-07-01",
+        "2025-07-05",
+        "2025-07-10",
+        "2025-07-17",
+        "2025-07-18",
+        "2025-07-31"
+    ]):
+
+        for vehicle_id in ["V001", "V002"]:
+
+            row = template.copy()
+
+            row["vehicle_id"] = vehicle_id
+
+            row["date"] = date
+
+            production_rows.append(row)
+
+    telemetry_dict["2025-07"] = pd.concat(
+        production_rows,
+        ignore_index=True
+    )
+
+    repair = (
+        historical_repairs["2025-01"]
+        .iloc[[0]]
+        .copy()
+    )
+
+    repair["repair_id"] = "R900"
+
+    repair["vehicle_id"] = "V001"
+
+    repair["repair_date"] = pd.Timestamp(
+        "2025-07-12"
+    )
+
+    repair["planned"] = "N"
+
+    repairs_dict["2025-07"] = repair.reset_index(
+        drop=True
+    )
+
+    return vehicles, telemetry_dict, repairs_dict
+
+
+@pytest.fixture
+def mocked_production(
+    monkeypatch,
+    synthetic_production
+):
+
+    loader = Mock(
+        return_value=synthetic_production
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "load_accepted_dataset",
+        loader
+    )
+
+    return loader
+
+
+@pytest.fixture
+def prepared_production(mocked_production):
+
+    return dataset_module.prepare_production_dataset(
+        through_period="2025-07"
+    )
+
+
+# ==========================================
+# BASIC DATASET PREPARATION
+# ==========================================
+
+def test_prepare_production_returns_two_datasets(
+    prepared_production
+):
+
+    assert isinstance(
+        prepared_production,
+        tuple
+    )
+
+    assert len(prepared_production) == 2
+
+
+def test_prepare_production_datasets_nonempty(
+    prepared_production
+):
+
+    train_df, evaluation_df = prepared_production
+
+    assert not train_df.empty
+
+    assert not evaluation_df.empty
+
+
+def test_prepare_production_feature_schema(
+    prepared_production
+):
+
+    train_df, evaluation_df = prepared_production
+
+    expected_columns = list(
+        METADATA_COLUMNS
+        + FEATURE_COLUMNS
+        + (TARGET_COLUMN,)
+    )
+
+    assert list(train_df.columns) == expected_columns
+
+    assert list(
+        evaluation_df.columns
+    ) == expected_columns
+
+
+def test_prepare_production_no_pii(
+    prepared_production
+):
+
+    prohibited_columns = {
+        "driver_id",
+        "driver_name"
+    }
+
+    for df in prepared_production:
+
+        assert prohibited_columns.isdisjoint(
+            df.columns
+        )
+
+
+# ==========================================
+# TEMPORAL LEAKAGE PREVENTION
+# ==========================================
+
+def test_prepare_production_chronological_separation(
+    prepared_production
+):
+
+    train_df, evaluation_df = prepared_production
+
+    assert (
+        train_df["date"].max()
+        + pd.Timedelta(days=PREDICTION_WINDOW)
+        < evaluation_df["date"].min()
+    )
+
+
+def test_prepare_production_training_cutoff(
+    prepared_production
+):
+
+    train_df, _ = prepared_production
+
+    assert train_df["date"].max() <= pd.Timestamp(
+        "2025-06-16"
+    )
+
+
+def test_prepare_production_evaluation_start(
+    prepared_production
+):
+
+    _, evaluation_df = prepared_production
+
+    assert evaluation_df["date"].min() == pd.Timestamp(
+        "2025-07-01"
+    )
+
+
+def test_prepare_production_last_mature_date(
+    prepared_production
+):
+
+    _, evaluation_df = prepared_production
+
+    assert evaluation_df["date"].max() == pd.Timestamp(
+        "2025-07-17"
+    )
+
+
+def test_prepare_production_excludes_immature_records(
+    prepared_production
+):
+
+    _, evaluation_df = prepared_production
+
+    immature_dates = pd.to_datetime([
+        "2025-07-18",
+        "2025-07-31"
+    ])
+
+    assert not evaluation_df["date"].isin(
+        immature_dates
+    ).any()
+
+
+def test_prepare_production_evaluation_month(
+    prepared_production
+):
+
+    _, evaluation_df = prepared_production
+
+    assert (
+        evaluation_df["date"]
+        .dt.to_period("M")
+        .astype(str)
+        == "2025-07"
+    ).all()
+
+
+# ==========================================
+# TARGET VALIDATION
+# ==========================================
+
+def test_prepare_production_no_unknown_targets(
+    prepared_production
+):
+
+    for df in prepared_production:
+
+        assert df[TARGET_COLUMN].notna().all()
+
+
+def test_prepare_production_binary_targets(
+    prepared_production
+):
+
+    for df in prepared_production:
+
+        assert df[TARGET_COLUMN].isin(
+            [0, 1]
+        ).all()
+
+
+def test_prepare_production_both_target_classes(
+    prepared_production
+):
+
+    for df in prepared_production:
+
+        assert set(
+            df[TARGET_COLUMN].unique()
+        ) == {0, 1}
+
+
+def test_prepare_production_positive_target(
+    prepared_production
+):
+
+    _, evaluation_df = prepared_production
+
+    record = evaluation_df[
+        (
+            evaluation_df["vehicle_id"]
+            == "V001"
+        )
+        & (
+            evaluation_df["date"]
+            == pd.Timestamp("2025-07-01")
+        )
+    ]
+
+    assert len(record) == 1
+
+    assert record[TARGET_COLUMN].iloc[0] == 1
+
+
+def test_prepare_production_negative_target(
+    prepared_production
+):
+
+    _, evaluation_df = prepared_production
+
+    record = evaluation_df[
+        (
+            evaluation_df["vehicle_id"]
+            == "V002"
+        )
+        & (
+            evaluation_df["date"]
+            == pd.Timestamp("2025-07-01")
+        )
+    ]
+
+    assert len(record) == 1
+
+    assert record[TARGET_COLUMN].iloc[0] == 0
+
+
+@pytest.mark.parametrize(
+    "dataset_name",
+    ["Training", "Evaluation"]
+)
+@pytest.mark.parametrize(
+    "target_value",
+    [0, 1]
+)
+def test_prepare_production_single_class_rejected(
+    monkeypatch,
+    mocked_production,
+    dataset_name,
+    target_value
+):
+
+    train_df = pd.DataFrame({
+        "date": pd.to_datetime([
+            "2025-05-01",
+            "2025-05-02"
+        ]),
+        TARGET_COLUMN: [0, 1]
+    })
+
+    evaluation_df = pd.DataFrame({
+        "date": pd.to_datetime([
+            "2025-07-01",
+            "2025-07-02"
+        ]),
+        TARGET_COLUMN: [0, 1]
+    })
+
+    if dataset_name == "Training":
+
+        train_df[TARGET_COLUMN] = target_value
+
+    else:
+
+        evaluation_df[TARGET_COLUMN] = target_value
+
+    monkeypatch.setattr(
+        dataset_module,
+        "split_dataset",
+        Mock(
+            return_value=(
+                train_df,
+                evaluation_df
+            )
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            f"{dataset_name} dataset must contain "
+            "both target classes"
+        )
+    ):
+
+        dataset_module.prepare_production_dataset(
+            through_period="2025-07"
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_target,expected_error",
+    [
+        (pd.NA, "contains unknown targets"),
+        (2, "contains invalid targets"),
+        (-1, "contains invalid targets")
+    ]
+)
+def test_prepare_production_invalid_targets(
+    monkeypatch,
+    mocked_production,
+    invalid_target,
+    expected_error
+):
+
+    train_df = pd.DataFrame({
+
+        "date": pd.to_datetime([
+            "2025-05-01",
+            "2025-05-02",
+            "2025-05-03"
+        ]),
+
+        TARGET_COLUMN: [
+            0,
+            1,
+            invalid_target
+        ]
+    })
+
+    evaluation_df = pd.DataFrame({
+
+        "date": pd.to_datetime([
+            "2025-07-01",
+            "2025-07-02"
+        ]),
+
+        TARGET_COLUMN: [0, 1]
+    })
+
+    monkeypatch.setattr(
+        dataset_module,
+        "split_dataset",
+        Mock(
+            return_value=(
+                train_df,
+                evaluation_df
+            )
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=expected_error
+    ):
+
+        dataset_module.prepare_production_dataset(
+            through_period="2025-07"
+        )
+
+
+# ==========================================
+# FUNCTION DELEGATION TESTS
+# ==========================================
+
+def test_prepare_production_loader_arguments(
+    mocked_production,
+    tmp_path
+):
+
+    history_dir = tmp_path / "history"
+
+    accepted_dir = tmp_path / "accepted"
+
+    manifest_path = tmp_path / "manifest.json"
+
+    dataset_module.prepare_production_dataset(
+        through_period="2025-07",
+        history_year=2025,
+        history_months=6,
+        history_dir=history_dir,
+        accepted_dir=accepted_dir,
+        manifest_path=manifest_path
+    )
+
+    mocked_production.assert_called_once_with(
+        through_period="2025-07",
+        history_year=2025,
+        history_months=6,
+        history_dir=history_dir,
+        accepted_dir=accepted_dir,
+        manifest_path=manifest_path
+    )
+
+
+def test_prepare_production_reuses_prepare_features(
+    monkeypatch,
+    mocked_production,
+    synthetic_production
+):
+
+    original = dataset_module.prepare_features
+
+    tracked = Mock(
+        wraps=original
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "prepare_features",
+        tracked
+    )
+
+    dataset_module.prepare_production_dataset(
+        through_period="2025-07"
+    )
+
+    tracked.assert_called_once()
+
+    arguments = tracked.call_args.kwargs
+
+    vehicles, telemetry, repairs = (
+        synthetic_production
+    )
+
+    assert arguments["vehicles"] is vehicles
+
+    assert arguments["telemetry_dict"] is telemetry
+
+    assert arguments["repairs_dict"] is repairs
+
+    assert arguments["observation_end"] == (
+        "2025-07-31"
+    )
+
+    assert arguments["include_target"] is True
+
+
+def test_prepare_production_reuses_split_dataset(
+    monkeypatch,
+    mocked_production
+):
+
+    original = dataset_module.split_dataset
+
+    tracked = Mock(
+        wraps=original
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "split_dataset",
+        tracked
+    )
+
+    dataset_module.prepare_production_dataset(
+        through_period="2025-07"
+    )
+
+    tracked.assert_called_once()
+
+    arguments = tracked.call_args.kwargs
+
+    assert arguments["validation_start"] == (
+        "2025-07-01"
+    )
+
+    assert arguments["test_start"] is None
+
+    assert arguments["prediction_window"] == (
+        PREDICTION_WINDOW
+    )
+
+
+# ==========================================
+# OBSERVATION PERIOD TESTS
+# ==========================================
+
+@pytest.mark.parametrize(
+    "period,expected_end,expected_start",
+    [
+        (
+            "2025-07",
+            "2025-07-31",
+            "2025-07-01"
+        ),
+        (
+            "2025-09",
+            "2025-09-30",
+            "2025-09-01"
+        ),
+        (
+            "2026-02",
+            "2026-02-28",
+            "2026-02-01"
+        ),
+        (
+            "2028-02",
+            "2028-02-29",
+            "2028-02-01"
+        )
+    ]
+)
+def test_prepare_production_calendar_boundaries(
+    monkeypatch,
+    mocked_production,
+    period,
+    expected_end,
+    expected_start
+):
+
+    train_df = pd.DataFrame({
+
+        "date": pd.to_datetime([
+            "2025-05-01",
+            "2025-05-02"
+        ]),
+
+        TARGET_COLUMN: [0, 1]
+    })
+
+    evaluation_df = pd.DataFrame({
+
+        "date": pd.to_datetime([
+            f"{period}-01",
+            f"{period}-02"
+        ]),
+
+        TARGET_COLUMN: [0, 1]
+    })
+
+    feature_mock = Mock(
+        return_value=pd.DataFrame()
+    )
+
+    split_mock = Mock(
+        return_value=(
+            train_df,
+            evaluation_df
+        )
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "prepare_features",
+        feature_mock
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "split_dataset",
+        split_mock
+    )
+
+    dataset_module.prepare_production_dataset(
+        through_period=period
+    )
+
+    assert (
+        feature_mock.call_args.kwargs[
+            "observation_end"
+        ]
+        == expected_end
+    )
+
+    assert (
+        split_mock.call_args.kwargs[
+            "validation_start"
+        ]
+        == expected_start
+    )
+
+
+# ==========================================
+# INVALID PERIOD TESTS
+# ==========================================
+
+@pytest.mark.parametrize(
+    "period",
+    [
+        "2025-01",
+        "2025-05",
+        "2025-06"
+    ]
+)
+def test_prepare_production_rejects_historical_period(
+    mocked_production,
+    period
+):
+
+    with pytest.raises(
+        ValueError,
+        match="Production period must follow"
+    ):
+
+        dataset_module.prepare_production_dataset(
+            through_period=period
+        )
+
+    mocked_production.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "period",
+    [
+        None,
+        "",
+        "2025-7",
+        "2025-13",
+        "../invalid"
+    ]
+)
+def test_prepare_production_invalid_period(
+    mocked_production,
+    period
+):
+
+    with pytest.raises(ValueError):
+
+        dataset_module.prepare_production_dataset(
+            through_period=period
+        )
+
+    mocked_production.assert_not_called()
+
+
+# ==========================================
+# FAILURE PROPAGATION TESTS
+# ==========================================
+
+def test_prepare_production_missing_coverage(
+    monkeypatch
+):
+
+    loader = Mock(
+        side_effect=ValueError(
+            "Missing accepted production months"
+        )
+    )
+
+    feature_mock = Mock()
+
+    monkeypatch.setattr(
+        dataset_module,
+        "load_accepted_dataset",
+        loader
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "prepare_features",
+        feature_mock
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Missing accepted production months"
+    ):
+
+        dataset_module.prepare_production_dataset(
+            through_period="2025-07"
+        )
+
+    feature_mock.assert_not_called()
+
+
+def test_prepare_production_archive_integrity_failure(
+    monkeypatch
+):
+
+    loader = Mock(
+        side_effect=RuntimeError(
+            "Archived batch integrity check failed"
+        )
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "load_accepted_dataset",
+        loader
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Archived batch integrity check failed"
+    ):
+
+        dataset_module.prepare_production_dataset(
+            through_period="2025-07"
+        )
+
+
+def test_prepare_production_feature_failure(
+    monkeypatch,
+    mocked_production
+):
+
+    feature_mock = Mock(
+        side_effect=ValueError(
+            "Feature validation failed"
+        )
+    )
+
+    split_mock = Mock()
+
+    monkeypatch.setattr(
+        dataset_module,
+        "prepare_features",
+        feature_mock
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "split_dataset",
+        split_mock
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Feature validation failed"
+    ):
+
+        dataset_module.prepare_production_dataset(
+            through_period="2025-07"
+        )
+
+    split_mock.assert_not_called()
+
+
+def test_prepare_production_split_failure(
+    monkeypatch,
+    mocked_production
+):
+
+    monkeypatch.setattr(
+        dataset_module,
+        "split_dataset",
+        Mock(
+            side_effect=ValueError(
+                "One or more dataset splits are empty"
+            )
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="One or more dataset splits are empty"
+    ):
+
+        dataset_module.prepare_production_dataset(
+            through_period="2025-07"
+        )
+
+
+# ==========================================
+# REPRODUCIBILITY TEST
+# ==========================================
+
+def test_prepare_production_reproducibility(
+    mocked_production
+):
+
+    first = dataset_module.prepare_production_dataset(
+        through_period="2025-07"
+    )
+
+    second = dataset_module.prepare_production_dataset(
+        through_period="2025-07"
+    )
+
+    for first_df, second_df in zip(
+        first,
+        second
+    ):
+
+        pd.testing.assert_frame_equal(
+            first_df,
+            second_df
+        )

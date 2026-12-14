@@ -782,3 +782,304 @@ def test_unlabelled_selection_does_not_modify_input(
         unlabelled_features_df,
         original
     )
+# ==========================================
+# PRODUCTION TWO-WAY SPLITTING TESTS
+# ==========================================
+
+@pytest.fixture
+def production_split_data():
+
+    return pd.DataFrame({
+
+        "vehicle_id": ["V001"] * 9,
+
+        "date": pd.to_datetime([
+            "2025-08-01",
+            "2025-08-10",
+            "2025-08-17",
+            "2025-08-18",
+            "2025-08-31",
+            "2025-09-01",
+            "2025-09-10",
+            "2025-09-16",
+            "2025-09-17"
+        ]),
+
+        TARGET_COLUMN: pd.array(
+            [0, 1, 0, 1, 0, 1, 0, 1, pd.NA],
+            dtype="Int64"
+        )
+    })
+
+
+def test_production_split_returns_two_datasets(
+    production_split_data
+):
+
+    result = split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None
+    )
+
+    assert isinstance(result, tuple)
+
+    assert len(result) == 2
+
+
+def test_production_split_training_records(
+    production_split_data
+):
+
+    train_df, _ = split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None
+    )
+
+    assert len(train_df) == 3
+
+    assert train_df["date"].max() == pd.Timestamp(
+        "2025-08-17"
+    )
+
+
+def test_production_split_evaluation_records(
+    production_split_data
+):
+
+    _, evaluation_df = split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None
+    )
+
+    assert len(evaluation_df) == 3
+
+    assert evaluation_df["date"].min() == pd.Timestamp(
+        "2025-09-01"
+    )
+
+    assert evaluation_df["date"].max() == pd.Timestamp(
+        "2025-09-16"
+    )
+
+
+def test_production_split_no_target_leakage(
+    production_split_data
+):
+
+    train_df, evaluation_df = split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None
+    )
+
+    assert (
+        train_df["date"].max()
+        + pd.Timedelta(days=PREDICTION_WINDOW)
+        < evaluation_df["date"].min()
+    )
+
+
+def test_production_split_purges_boundary_records(
+    production_split_data
+):
+
+    train_df, evaluation_df = split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None
+    )
+
+    combined = pd.concat([
+        train_df,
+        evaluation_df
+    ])
+
+    purged_dates = pd.to_datetime([
+        "2025-08-18",
+        "2025-08-31"
+    ])
+
+    assert not combined["date"].isin(
+        purged_dates
+    ).any()
+
+
+def test_production_split_excludes_unknown_targets(
+    production_split_data
+):
+
+    train_df, evaluation_df = split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None
+    )
+
+    combined = pd.concat([
+        train_df,
+        evaluation_df
+    ])
+
+    assert combined[TARGET_COLUMN].notna().all()
+
+    assert pd.Timestamp(
+        "2025-09-17"
+    ) not in combined["date"].values
+
+
+def test_production_split_preserves_input(
+    production_split_data
+):
+
+    original = production_split_data.copy(
+        deep=True
+    )
+
+    split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None
+    )
+
+    pd.testing.assert_frame_equal(
+        production_split_data,
+        original
+    )
+
+
+def test_production_split_no_overlapping_records(
+    production_split_data
+):
+
+    train_df, evaluation_df = split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None
+    )
+
+    assert set(
+        train_df.index
+    ).isdisjoint(
+        evaluation_df.index
+    )
+
+
+@pytest.mark.parametrize(
+    "validation_start",
+    [
+        "2025-08-01",
+        "2025-10-01"
+    ]
+)
+def test_production_split_empty_dataset(
+    production_split_data,
+    validation_start
+):
+
+    with pytest.raises(
+        ValueError,
+        match="One or more dataset splits are empty"
+    ):
+
+        split_dataset(
+            production_split_data,
+            validation_start=validation_start,
+            test_start=None
+        )
+
+
+@pytest.mark.parametrize(
+    "prediction_window",
+    [0, -1, -14]
+)
+def test_production_split_invalid_prediction_window(
+    production_split_data,
+    prediction_window
+):
+
+    with pytest.raises(
+        ValueError,
+        match="Invalid prediction window"
+    ):
+
+        split_dataset(
+            production_split_data,
+            validation_start="2025-09-01",
+            test_start=None,
+            prediction_window=prediction_window
+        )
+
+
+def test_production_split_custom_prediction_window(
+    production_split_data
+):
+
+    train_df, evaluation_df = split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None,
+        prediction_window=7
+    )
+
+    assert train_df["date"].max() == pd.Timestamp(
+        "2025-08-18"
+    )
+
+    assert len(evaluation_df) == 3
+
+    assert (
+        train_df["date"].max()
+        + pd.Timedelta(days=7)
+        < evaluation_df["date"].min()
+    )
+
+
+@pytest.mark.parametrize(
+    "validation_start",
+    [
+        None,
+        "NaT",
+        "invalid-date"
+    ]
+)
+def test_production_split_invalid_date(
+    production_split_data,
+    validation_start
+):
+
+    with pytest.raises(ValueError):
+
+        split_dataset(
+            production_split_data,
+            validation_start=validation_start,
+            test_start=None
+        )
+
+
+def test_production_split_reproducibility(
+    production_split_data
+):
+
+    first = split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None
+    )
+
+    second = split_dataset(
+        production_split_data,
+        validation_start="2025-09-01",
+        test_start=None
+    )
+
+    for first_df, second_df in zip(
+        first,
+        second
+    ):
+
+        pd.testing.assert_frame_equal(
+            first_df,
+            second_df
+        )

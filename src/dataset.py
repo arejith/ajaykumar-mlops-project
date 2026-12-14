@@ -21,6 +21,26 @@ from src.config import (
     TEST_START
 )
 
+from pathlib import Path
+
+from src.ingestion import HISTORY_DIR
+
+from src.batch_processing import ACCEPTED_DIR
+
+from src.batch_manifest import (
+    MANIFEST_PATH,
+    validate_month_id
+)
+
+from src.accepted_dataset import (
+    load_accepted_dataset
+)
+
+from src.config import (
+    TARGET_COLUMN,
+    PREDICTION_WINDOW
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -236,6 +256,155 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
 
     train_df, validation_df, test_df = prepare_dataset()
+    # ==========================================
+# PRODUCTION TRAINING DATASET PREPARATION
+# ==========================================
+
+def prepare_production_dataset(
+    through_period: str,
+    history_year: int = HISTORY_YEAR,
+    history_months: int = HISTORY_MONTHS,
+    history_dir: Path = HISTORY_DIR,
+    accepted_dir: Path = ACCEPTED_DIR,
+    manifest_path: Path = MANIFEST_PATH
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+
+    validate_month_id(through_period)
+
+    logger.info(
+        f"Starting production dataset preparation | "
+        f"Through period: {through_period}"
+    )
+
+    # STEP 1: Determine production observation period
+
+    production_period = pd.Period(
+        through_period,
+        freq="M"
+    )
+
+    observation_end = (
+        production_period
+        .end_time
+        .normalize()
+        .strftime("%Y-%m-%d")
+    )
+
+    evaluation_start = (
+        production_period
+        .start_time
+        .strftime("%Y-%m-%d")
+    )
+
+    history_end = (
+        f"{history_year:04d}-{history_months:02d}"
+    )
+
+    validate_month_id(history_end)
+
+    if through_period <= history_end:
+
+        raise ValueError(
+            "Production period must follow "
+            "the historical dataset"
+        )
+
+    logger.info(
+        f"Production split policy | "
+        f"Observation end: {observation_end} | "
+        f"Evaluation start: {evaluation_start}"
+    )
+
+    # STEP 2: Load accumulated eligible data
+
+    vehicles, telemetry_dict, repairs_dict = (
+        load_accepted_dataset(
+            through_period=through_period,
+            history_year=history_year,
+            history_months=history_months,
+            history_dir=history_dir,
+            accepted_dir=accepted_dir,
+            manifest_path=manifest_path
+        )
+    )
+
+    # STEP 3: Reuse shared feature preparation
+
+    selected_df = prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry_dict,
+        repairs_dict=repairs_dict,
+        observation_end=observation_end,
+        include_target=True
+    )
+
+    # STEP 4: Prepare leakage-safe datasets
+
+    train_df, evaluation_df = split_dataset(
+        selected_df,
+        validation_start=evaluation_start,
+        test_start=None,
+        prediction_window=PREDICTION_WINDOW
+    )
+
+    # STEP 5: Validate target availability
+
+    for name, df in (
+        ("Training", train_df),
+        ("Evaluation", evaluation_df)
+    ):
+
+        if df[TARGET_COLUMN].isna().any():
+
+            raise ValueError(
+                f"{name} dataset contains unknown targets"
+            )
+
+        if not df[TARGET_COLUMN].isin([0, 1]).all():
+
+            raise ValueError(
+                f"{name} dataset contains invalid targets"
+            )
+
+        if df[TARGET_COLUMN].nunique() != 2:
+
+            raise ValueError(
+                f"{name} dataset must contain both "
+                f"target classes"
+            )
+
+    # STEP 6: Log production dataset information
+
+    logger.info(
+        f"Production dataset preparation completed | "
+        f"Through period: {through_period} | "
+        f"Training records: {len(train_df)} | "
+        f"Evaluation records: {len(evaluation_df)}"
+    )
+
+    logger.info(
+        f"Training date range: "
+        f"{train_df['date'].min()} to "
+        f"{train_df['date'].max()}"
+    )
+
+    logger.info(
+        f"Evaluation date range: "
+        f"{evaluation_df['date'].min()} to "
+        f"{evaluation_df['date'].max()}"
+    )
+
+    logger.info(
+        f"Training target distribution: "
+        f"{train_df[TARGET_COLUMN].value_counts().to_dict()}"
+    )
+
+    logger.info(
+        f"Evaluation target distribution: "
+        f"{evaluation_df[TARGET_COLUMN].value_counts().to_dict()}"
+    )
+
+    return train_df, evaluation_df
 
     print("\n========== Prepared Datasets ==========")
 
@@ -244,6 +413,8 @@ if __name__ == "__main__":
         "Validation": validation_df,
         "Testing": test_df
     }
+
+    
 
     for name, df in datasets.items():
 
