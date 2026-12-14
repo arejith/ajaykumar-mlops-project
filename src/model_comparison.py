@@ -103,6 +103,8 @@ def compare_models(champion_run_id: str,challenger_run_id: str) -> None:
                                             )
 
     logger.info(f"Promotion decision: {decision}")
+    
+    return promote
 
 def main():
 
