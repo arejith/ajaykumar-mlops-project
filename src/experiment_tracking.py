@@ -5,6 +5,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
+import pandas as pd
 import numpy as np
 import tempfile
 
@@ -39,26 +40,67 @@ def initialize_experiment() -> None:
     logger.info (f" Mlflow has been intialized : {experiment.name}")
     return None
 
-def run_experiment(run_name: str = "logistic_regression_baseline",classifier=None) -> None:
+def run_experiment(
+    run_name: str = "logistic_regression_baseline",
+    classifier=None,
+    train_df: pd.DataFrame | None = None,
+    validation_df: pd.DataFrame | None = None,
+    data_hash: str | None = None
+) -> str:
 
     with mlflow.start_run(run_name=run_name) as run:
 
-        # Verify dataset integrity
-        if not verify_data_integrity():
-            raise RuntimeError("Dataset integrity verification failed")
+        # Determine whether to use historical or provided data
+        if train_df is None and validation_df is None:
+
+            # Verify historical dataset integrity
+            if not verify_data_integrity():
+                raise RuntimeError(
+                    "Dataset integrity verification failed"
+                )
+
+            data_hash = get_data_hash()
+
+            # Prepare historical dataset
+            train_df, validation_df, _ = prepare_dataset()
+
+        elif train_df is None or validation_df is None:
+
+            raise ValueError(
+                "Both training and validation datasets "
+                "must be provided"
+            )
+
+        elif data_hash is None or not data_hash.strip():
+
+            raise ValueError(
+                "Dataset version hash is required "
+                "for externally provided datasets"
+            )
+
         # Log dataset hash
-        mlflow.log_param("data_hash", get_data_hash())
-        # Prepare dataset
-        train_df, validation_df, _ = prepare_dataset()
+        mlflow.log_param("data_hash", data_hash)
+
         # Log sample counts
-        mlflow.log_params({"training_samples": len(train_df),"validation_samples": len(validation_df)})
+        mlflow.log_params({
+            "training_samples": len(train_df),
+            "validation_samples": len(validation_df)
+        })
+
         # Train model
-        model = train_model(train_df=train_df,classifier=classifier)
+        model = train_model(
+            train_df=train_df,
+            classifier=classifier
+        )
 
         # Log classifier and hyperparameters
         estimator = model.named_steps["classifier"]
 
-        mlflow.log_param("classifier",estimator.__class__.__name__)
+        mlflow.log_param(
+            "classifier",
+            estimator.__class__.__name__
+        )
+
         mlflow.log_params(estimator.get_params())
 
         # Evaluate model
@@ -69,7 +111,11 @@ def run_experiment(run_name: str = "logistic_regression_baseline",classifier=Non
         # Save versioned model
         with tempfile.TemporaryDirectory() as temp_dir:
 
-            model_path = save_model(model,path=Path(temp_dir) /  "model.joblib")
+            model_path = save_model(
+                model,
+                path=Path(temp_dir) / "model.joblib"
+            )
+
             mlflow.log_artifact(str(model_path))
 
         # Generate confusion matrix
@@ -91,11 +137,15 @@ def run_experiment(run_name: str = "logistic_regression_baseline",classifier=Non
 
         display.plot(cmap="Blues")
 
-        mlflow.log_figure(display.figure_,"confusion_matrix.png")
+        mlflow.log_figure(
+            display.figure_,
+            "confusion_matrix.png"
+        )
 
         plt.close(display.figure_)
 
         logger.info(f"Run completed: {run.info.run_id}")
+
         return run.info.run_id
 
 def main():

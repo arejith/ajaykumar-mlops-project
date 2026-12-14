@@ -1,33 +1,33 @@
-from unittest.mock import Mock, MagicMock
+from unittest.mock import Mock
 from types import SimpleNamespace
 
-import numpy as np
 import pandas as pd
 import pytest
 
 import src.retrain as retrain
 
+from src.config import TARGET_COLUMN, N_ESTIMATORS, MAX_DEPTH
 from src.feature_engineering import FEATURE_COLUMNS
-from src.config import TARGET_COLUMN
 
 
-# ==================================================
+# ==========================================
 # FIXTURES
-# ==================================================
+# ==========================================
 
 @pytest.fixture
 def datasets():
 
     train_df = pd.DataFrame({
-        col: [1, 2, 3, 4]
-        for col in FEATURE_COLUMNS
+        column: [1, 2, 3, 4]
+        for column in FEATURE_COLUMNS
     })
 
     train_df["date"] = pd.date_range(
         "2025-01-01", periods=4
     )
 
-    train_df["vehicle_id"] = ["V1", "V2", "V1", "V2"]
+    train_df["vehicle_id"] = ["A", "A", "B", "B"]
+
     train_df[TARGET_COLUMN] = [0, 1, 0, 1]
 
     evaluation_df = train_df.copy()
@@ -42,36 +42,6 @@ def datasets():
 @pytest.fixture
 def mocked_retraining(monkeypatch):
 
-    champion = Mock()
-    candidate = Mock()
-
-    champion.classes_ = np.array([0, 1])
-    candidate.classes_ = np.array([0, 1])
-
-    champion.predict_proba.return_value = np.array([
-        [0.7, 0.3],
-        [0.4, 0.6],
-        [0.6, 0.4],
-        [0.3, 0.7]
-    ])
-
-    candidate.predict_proba.return_value = np.array([
-        [0.9, 0.1],
-        [0.2, 0.8],
-        [0.8, 0.2],
-        [0.1, 0.9]
-    ])
-
-    candidate.named_steps = {
-        "classifier": Mock()
-    }
-
-    candidate.named_steps[
-        "classifier"
-    ].get_params.return_value = {
-        "n_estimators": 100
-    }
-
     mocks = {
         "get_champion": Mock(
             return_value=SimpleNamespace(
@@ -79,26 +49,21 @@ def mocked_retraining(monkeypatch):
                 run_id="champion_run"
             )
         ),
-        "train_model": Mock(
-            return_value=candidate
+
+        "run_experiment": Mock(
+            return_value="candidate_run"
         ),
-        "evaluate_model": Mock(
-            side_effect=[
-                {"roc_auc": 0.70},
-                {"roc_auc": 0.75}
-            ]
-        ),
-        "paired_diff": Mock(
-            return_value=(-0.03, -0.05, -0.01)
-        ),
-        "should_promote": Mock(
+
+        "compare_models": Mock(
             return_value=True
         ),
-        "save_model": Mock(),
+
         "register_model": Mock(
             return_value="4"
         ),
+
         "set_champion": Mock(),
+
         "export_champion": Mock()
     }
 
@@ -110,103 +75,109 @@ def mocked_retraining(monkeypatch):
             mock
         )
 
-    mlflow_mock = MagicMock()
-
-    mlflow_mock.sklearn.load_model.return_value = (
-        champion
-    )
-
-    mlflow_mock.start_run.return_value\
-        .__enter__.return_value.info.run_id = (
-            "candidate_run"
-        )
-
-    monkeypatch.setattr(
-        retrain,
-        "mlflow",
-        mlflow_mock
-    )
-
-    mocks["mlflow"] = mlflow_mock
-    mocks["champion"] = champion
-    mocks["candidate"] = candidate
-
     return mocks
 
 
-# ==================================================
+# ==========================================
 # PROMOTION TESTS
-# ==================================================
+# ==========================================
 
-def test_candidate_promoted(
-    datasets,
-    mocked_retraining
-):
+def test_candidate_promoted(datasets, mocked_retraining):
 
     train_df, evaluation_df = datasets
-    mocks = mocked_retraining
 
     result = retrain.retrain_candidate(
         train_df,
-        evaluation_df
+        evaluation_df,
+        "production_hash.dir"
     )
 
     assert result["promoted"] is True
+
     assert result["decision"] == "PROMOTE"
+
     assert result["champion_version"] == "4"
+
     assert result["previous_champion_version"] == "3"
 
-    mocks["register_model"].assert_called_once_with(
-        "candidate_run"
-    )
+    mocked_retraining[
+        "register_model"
+    ].assert_called_once_with("candidate_run")
 
-    mocks["set_champion"].assert_called_once_with("4")
-    mocks["export_champion"].assert_called_once()
+    mocked_retraining[
+        "set_champion"
+    ].assert_called_once_with("4")
+
+    mocked_retraining[
+        "export_champion"
+    ].assert_called_once()
 
 
-def test_champion_retained(
-    datasets,
-    mocked_retraining
-):
+def test_champion_retained(datasets, mocked_retraining):
 
     train_df, evaluation_df = datasets
-    mocks = mocked_retraining
 
-    mocks["should_promote"].return_value = False
+    mocked_retraining[
+        "compare_models"
+    ].return_value = False
 
     result = retrain.retrain_candidate(
         train_df,
-        evaluation_df
+        evaluation_df,
+        "production_hash.dir"
     )
 
     assert result["promoted"] is False
+
     assert result["decision"] == "KEEP CHAMPION"
+
     assert result["champion_version"] == "3"
 
-    mocks["register_model"].assert_not_called()
-    mocks["set_champion"].assert_not_called()
+    mocked_retraining[
+        "register_model"
+    ].assert_not_called()
 
-    mocks["export_champion"].assert_called_once()
+    mocked_retraining[
+        "set_champion"
+    ].assert_not_called()
+
+    mocked_retraining[
+        "export_champion"
+    ].assert_called_once()
 
 
-def test_auc_gain(
-    datasets,
-    mocked_retraining
-):
+# ==========================================
+# EXPERIMENT TRACKING TESTS
+# ==========================================
+
+def test_run_experiment_called(datasets, mocked_retraining):
 
     train_df, evaluation_df = datasets
 
-    result = retrain.retrain_candidate(
+    retrain.retrain_candidate(
         train_df,
-        evaluation_df
+        evaluation_df,
+        "production_hash.dir"
     )
 
-    assert result["champion_auc"] == pytest.approx(0.70)
-    assert result["candidate_auc"] == pytest.approx(0.75)
-    assert result["auc_gain"] == pytest.approx(0.05)
+    experiment_mock = mocked_retraining[
+        "run_experiment"
+    ]
+
+    experiment_mock.assert_called_once()
+
+    arguments = experiment_mock.call_args.kwargs
+
+    assert arguments["run_name"] == "production_retraining"
+
+    assert arguments["train_df"] is train_df
+
+    assert arguments["validation_df"] is evaluation_df
+
+    assert arguments["data_hash"] == "production_hash.dir"
 
 
-def test_promotion_rule_called(
+def test_candidate_classifier_configuration(
     datasets,
     mocked_retraining
 ):
@@ -215,59 +186,154 @@ def test_promotion_rule_called(
 
     retrain.retrain_candidate(
         train_df,
-        evaluation_df
+        evaluation_df,
+        "production_hash.dir"
     )
 
-    mocked_retraining[
-        "should_promote"
-    ].assert_called_once_with(
-        champion_auc=0.70,
-        challenger_auc=0.75
+    classifier = mocked_retraining[
+        "run_experiment"
+    ].call_args.kwargs["classifier"]
+
+    assert classifier.__class__.__name__ == "RandomForestClassifier"
+
+    assert classifier.n_estimators == N_ESTIMATORS
+
+    assert classifier.max_depth == MAX_DEPTH
+
+
+# ==========================================
+# MODEL COMPARISON TESTS
+# ==========================================
+
+def test_compare_models_called(datasets, mocked_retraining):
+
+    train_df, evaluation_df = datasets
+
+    retrain.retrain_candidate(
+        train_df,
+        evaluation_df,
+        "production_hash.dir"
     )
 
+    comparison_mock = mocked_retraining[
+        "compare_models"
+    ]
 
-# ==================================================
-# DATA VALIDATION TESTS
-# ==================================================
+    comparison_mock.assert_called_once()
 
-def test_empty_training_data(
+    arguments = comparison_mock.call_args.kwargs
+
+    assert arguments["champion_run_id"] == "champion_run"
+
+    assert arguments["challenger_run_id"] == "candidate_run"
+
+    assert arguments["validation_df"] is evaluation_df
+
+    assert arguments["data_hash"] == "production_hash.dir"
+
+
+def test_same_evaluation_dataset(
+    datasets,
+    mocked_retraining
+):
+
+    train_df, evaluation_df = datasets
+
+    retrain.retrain_candidate(
+        train_df,
+        evaluation_df,
+        "production_hash.dir"
+    )
+
+    experiment_validation = mocked_retraining[
+        "run_experiment"
+    ].call_args.kwargs["validation_df"]
+
+    comparison_validation = mocked_retraining[
+        "compare_models"
+    ].call_args.kwargs["validation_df"]
+
+    assert experiment_validation is comparison_validation
+
+    assert comparison_validation is evaluation_df
+
+
+# ==========================================
+# DATASET VALIDATION TESTS
+# ==========================================
+
+def test_empty_training_dataset(
     datasets,
     mocked_retraining
 ):
 
     _, evaluation_df = datasets
 
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match="Empty retraining dataset"
+    ):
 
         retrain.retrain_candidate(
             pd.DataFrame(),
-            evaluation_df
+            evaluation_df,
+            "production_hash.dir"
         )
 
     mocked_retraining[
-        "train_model"
+        "run_experiment"
     ].assert_not_called()
 
 
-def test_empty_evaluation_data(
+def test_empty_evaluation_dataset(
     datasets,
     mocked_retraining
 ):
 
     train_df, _ = datasets
 
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match="Empty retraining dataset"
+    ):
 
         retrain.retrain_candidate(
             train_df,
-            pd.DataFrame()
+            pd.DataFrame(),
+            "production_hash.dir"
         )
 
+    mocked_retraining[
+        "run_experiment"
+    ].assert_not_called()
 
-def test_temporal_leakage(
+
+@pytest.mark.parametrize("data_hash", [None, "", "   ", 123])
+def test_invalid_dataset_hash(
     datasets,
-    mocked_retraining
+    mocked_retraining,
+    data_hash
 ):
+
+    train_df, evaluation_df = datasets
+
+    with pytest.raises(
+        ValueError,
+        match="Dataset version hash is required"
+    ):
+
+        retrain.retrain_candidate(
+            train_df,
+            evaluation_df,
+            data_hash
+        )
+
+    mocked_retraining[
+        "run_experiment"
+    ].assert_not_called()
+
+
+def test_temporal_leakage(datasets, mocked_retraining):
 
     train_df, evaluation_df = datasets
 
@@ -280,39 +346,74 @@ def test_temporal_leakage(
 
         retrain.retrain_candidate(
             train_df,
-            evaluation_df
+            evaluation_df,
+            "production_hash.dir"
         )
 
     mocked_retraining[
-        "train_model"
+        "run_experiment"
     ].assert_not_called()
 
 
-def test_missing_dates(
+def test_prediction_window_overlap(
     datasets,
     mocked_retraining
 ):
 
     train_df, evaluation_df = datasets
 
-    train_df.loc[0, "date"] = pd.NaT
+    evaluation_df["date"] = pd.date_range(
+        "2025-01-10", periods=4
+    )
 
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match="Temporal leakage"
+    ):
 
         retrain.retrain_candidate(
             train_df,
-            evaluation_df
+            evaluation_df,
+            "production_hash.dir"
         )
 
+    mocked_retraining[
+        "run_experiment"
+    ].assert_not_called()
 
-# ==================================================
-# FAILURE HANDLING TESTS
-# ==================================================
 
-def test_missing_champion(
+@pytest.mark.parametrize("dataset_index", [0, 1])
+def test_missing_observation_dates(
     datasets,
-    mocked_retraining
+    mocked_retraining,
+    dataset_index
 ):
+
+    train_df, evaluation_df = datasets
+
+    datasets[dataset_index].loc[0, "date"] = pd.NaT
+
+    with pytest.raises(
+        ValueError,
+        match="Missing observation dates"
+    ):
+
+        retrain.retrain_candidate(
+            train_df,
+            evaluation_df,
+            "production_hash.dir"
+        )
+
+    mocked_retraining[
+        "run_experiment"
+    ].assert_not_called()
+
+
+# ==========================================
+# FAILURE HANDLING TESTS
+# ==========================================
+
+def test_missing_champion(datasets, mocked_retraining):
 
     train_df, evaluation_df = datasets
 
@@ -327,32 +428,68 @@ def test_missing_champion(
 
         retrain.retrain_candidate(
             train_df,
-            evaluation_df
+            evaluation_df,
+            "production_hash.dir"
         )
 
     mocked_retraining[
-        "train_model"
+        "run_experiment"
     ].assert_not_called()
 
 
-def test_training_failure(
-    datasets,
-    mocked_retraining
-):
+def test_experiment_failure(datasets, mocked_retraining):
 
     train_df, evaluation_df = datasets
 
     mocked_retraining[
-        "train_model"
-    ].side_effect = RuntimeError(
-        "Training failed"
-    )
+        "run_experiment"
+    ].side_effect = RuntimeError("Training failed")
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(
+        RuntimeError,
+        match="Training failed"
+    ):
 
         retrain.retrain_candidate(
             train_df,
-            evaluation_df
+            evaluation_df,
+            "production_hash.dir"
+        )
+
+    mocked_retraining[
+        "compare_models"
+    ].assert_not_called()
+
+    mocked_retraining[
+        "register_model"
+    ].assert_not_called()
+
+    mocked_retraining[
+        "set_champion"
+    ].assert_not_called()
+
+    mocked_retraining[
+        "export_champion"
+    ].assert_not_called()
+
+
+def test_comparison_failure(datasets, mocked_retraining):
+
+    train_df, evaluation_df = datasets
+
+    mocked_retraining[
+        "compare_models"
+    ].side_effect = RuntimeError("Comparison failed")
+
+    with pytest.raises(
+        RuntimeError,
+        match="Comparison failed"
+    ):
+
+        retrain.retrain_candidate(
+            train_df,
+            evaluation_df,
+            "production_hash.dir"
         )
 
     mocked_retraining[
@@ -368,49 +505,23 @@ def test_training_failure(
     ].assert_not_called()
 
 
-def test_evaluation_failure(
-    datasets,
-    mocked_retraining
-):
-
-    train_df, evaluation_df = datasets
-
-    mocked_retraining[
-        "evaluate_model"
-    ].side_effect = RuntimeError(
-        "Evaluation failed"
-    )
-
-    with pytest.raises(RuntimeError):
-
-        retrain.retrain_candidate(
-            train_df,
-            evaluation_df
-        )
-
-    mocked_retraining[
-        "set_champion"
-    ].assert_not_called()
-
-
-def test_registration_failure(
-    datasets,
-    mocked_retraining
-):
+def test_registration_failure(datasets, mocked_retraining):
 
     train_df, evaluation_df = datasets
 
     mocked_retraining[
         "register_model"
-    ].side_effect = RuntimeError(
-        "Registration failed"
-    )
+    ].side_effect = RuntimeError("Registration failed")
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(
+        RuntimeError,
+        match="Registration failed"
+    ):
 
         retrain.retrain_candidate(
             train_df,
-            evaluation_df
+            evaluation_df,
+            "production_hash.dir"
         )
 
     mocked_retraining[
@@ -422,79 +533,127 @@ def test_registration_failure(
     ].assert_not_called()
 
 
-# ==================================================
-# MLFLOW AND COMPARISON TESTS
-# ==================================================
-
-def test_same_evaluation_dataset(
+def test_champion_update_failure(
     datasets,
     mocked_retraining
 ):
 
     train_df, evaluation_df = datasets
-    mocks = mocked_retraining
-
-    retrain.retrain_candidate(
-        train_df,
-        evaluation_df
-    )
-
-    calls = mocks["evaluate_model"].call_args_list
-
-    assert len(calls) == 2
-
-    assert calls[0].args[0] is mocks["champion"]
-    assert calls[1].args[0] is mocks["candidate"]
-
-    assert calls[0].args[1] is evaluation_df
-    assert calls[1].args[1] is evaluation_df
-
-
-def test_candidate_artifact_logged(
-    datasets,
-    mocked_retraining
-):
-
-    train_df, evaluation_df = datasets
-
-    retrain.retrain_candidate(
-        train_df,
-        evaluation_df
-    )
-
-    mocked_retraining[
-        "save_model"
-    ].assert_called_once()
-
-    mocked_retraining[
-        "mlflow"
-    ].log_artifact.assert_called_once()
-
-
-def test_mlflow_failure(
-    datasets,
-    mocked_retraining
-):
-
-    train_df, evaluation_df = datasets
-
-    mocked_retraining[
-        "mlflow"
-    ].log_metrics.side_effect = RuntimeError(
-        "MLflow logging failed"
-    )
-
-    with pytest.raises(RuntimeError):
-
-        retrain.retrain_candidate(
-            train_df,
-            evaluation_df
-        )
-
-    mocked_retraining[
-        "register_model"
-    ].assert_not_called()
 
     mocked_retraining[
         "set_champion"
+    ].side_effect = RuntimeError("Alias update failed")
+
+    with pytest.raises(
+        RuntimeError,
+        match="Alias update failed"
+    ):
+
+        retrain.retrain_candidate(
+            train_df,
+            evaluation_df,
+            "production_hash.dir"
+        )
+
+    mocked_retraining[
+        "export_champion"
     ].assert_not_called()
+
+
+def test_export_failure(datasets, mocked_retraining):
+
+    train_df, evaluation_df = datasets
+
+    mocked_retraining[
+        "export_champion"
+    ].side_effect = RuntimeError("Export failed")
+
+    with pytest.raises(
+        RuntimeError,
+        match="Export failed"
+    ):
+
+        retrain.retrain_candidate(
+            train_df,
+            evaluation_df,
+            "production_hash.dir"
+        )
+
+
+# ==========================================
+# RETURN VALUE TESTS
+# ==========================================
+
+def test_retraining_result(datasets, mocked_retraining):
+
+    train_df, evaluation_df = datasets
+
+    result = retrain.retrain_candidate(
+        train_df,
+        evaluation_df,
+        "production_hash.dir"
+    )
+
+    assert result == {
+        "candidate_run_id": "candidate_run",
+        "previous_champion_version": "3",
+        "champion_version": "4",
+        "data_hash": "production_hash.dir",
+        "promoted": True,
+        "decision": "PROMOTE"
+    }
+
+
+# ==========================================
+# EXECUTION ORDER TEST
+# ==========================================
+
+def test_retraining_execution_order(
+    datasets,
+    mocked_retraining
+):
+
+    train_df, evaluation_df = datasets
+
+    execution_order = []
+
+    return_values = {
+        "get_champion": SimpleNamespace(
+            version="3",
+            run_id="champion_run"
+        ),
+        "run_experiment": "candidate_run",
+        "compare_models": True,
+        "register_model": "4",
+        "set_champion": None,
+        "export_champion": None
+    }
+
+    def record_execution(name):
+
+        def execute(*args, **kwargs):
+
+            execution_order.append(name)
+
+            return return_values[name]
+
+        return execute
+
+    for name, mock in mocked_retraining.items():
+
+        mock.side_effect = record_execution(name)
+
+    retrain.retrain_candidate(
+        train_df,
+        evaluation_df,
+        "production_hash.dir"
+    )
+
+    assert execution_order == [
+        "get_champion",
+        "run_experiment",
+        "compare_models",
+        "register_model",
+        "set_champion",
+        "export_champion"
+    ]

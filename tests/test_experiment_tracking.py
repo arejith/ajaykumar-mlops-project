@@ -550,3 +550,266 @@ def test_multiple_runs_separate_artifacts(
     }
 
     assert len(artifact_uris) == 2
+
+# ==========================================
+# PRODUCTION EXPERIMENT TESTS
+# ==========================================
+
+@pytest.fixture
+def production_run(experiment, dataset, monkeypatch):
+
+    train_df, validation_df = dataset
+
+    # Historical functions must not be called
+    historical_functions = {}
+
+    for function_name in [
+        "verify_data_integrity",
+        "get_data_hash",
+        "prepare_dataset"
+    ]:
+
+        function_mock = Mock(
+            side_effect=AssertionError(
+                f"{function_name} should not be called"
+            )
+        )
+
+        monkeypatch.setattr(
+            tracking,
+            function_name,
+            function_mock
+        )
+
+        historical_functions[function_name] = function_mock
+
+    # Track calls while preserving real functionality
+    train_mock = Mock(wraps=tracking.train_model)
+
+    evaluate_mock = Mock(wraps=tracking.evaluate_model)
+
+    monkeypatch.setattr(
+        tracking,
+        "train_model",
+        train_mock
+    )
+
+    monkeypatch.setattr(
+        tracking,
+        "evaluate_model",
+        evaluate_mock
+    )
+
+    run_id = tracking.run_experiment(
+        run_name="production_candidate",
+        train_df=train_df,
+        validation_df=validation_df,
+        data_hash="production_hash.dir"
+    )
+
+    client = mlflow.MlflowClient()
+
+    return {
+        "run": client.get_run(run_id),
+        "run_id": run_id,
+        "train_df": train_df,
+        "validation_df": validation_df,
+        "train_mock": train_mock,
+        "evaluate_mock": evaluate_mock,
+        "historical_functions": historical_functions
+    }
+
+
+def test_production_run_completed(production_run):
+
+    assert (
+        production_run["run"].info.status
+        == "FINISHED"
+    )
+
+
+def test_production_run_id_returned(production_run):
+
+    assert isinstance(
+        production_run["run_id"],
+        str
+    )
+
+    assert (
+        production_run["run_id"]
+        == production_run["run"].info.run_id
+    )
+
+
+def test_production_hash_logged(production_run):
+
+    assert (
+        production_run["run"].data.params["data_hash"]
+        == "production_hash.dir"
+    )
+
+
+def test_production_training_dataset_used(production_run):
+
+    train_mock = production_run["train_mock"]
+
+    train_mock.assert_called_once()
+
+    actual_train_df = train_mock.call_args.kwargs[
+        "train_df"
+    ]
+
+    assert actual_train_df is production_run["train_df"]
+
+
+def test_production_validation_dataset_used(production_run):
+
+    evaluate_mock = production_run["evaluate_mock"]
+
+    evaluate_mock.assert_called_once()
+
+    actual_validation_df = (
+        evaluate_mock.call_args.args[1]
+    )
+
+    assert (
+        actual_validation_df
+        is production_run["validation_df"]
+    )
+
+
+def test_production_skips_historical_functions(production_run):
+
+    for function_mock in production_run[
+        "historical_functions"
+    ].values():
+
+        function_mock.assert_not_called()
+
+
+def test_production_sample_counts(production_run):
+
+    params = production_run["run"].data.params
+
+    assert int(params["training_samples"]) == len(
+        production_run["train_df"]
+    )
+
+    assert int(params["validation_samples"]) == len(
+        production_run["validation_df"]
+    )
+
+
+def test_production_model_artifact(production_run):
+
+    model_path = mlflow.artifacts.download_artifacts(
+        run_id=production_run["run_id"],
+        artifact_path="model.joblib"
+    )
+
+    assert Path(model_path).is_file()
+
+    model = load_model(model_path)
+
+    X = production_run["validation_df"][
+        list(FEATURE_COLUMNS)
+    ]
+
+    probabilities = model.predict_proba(X)
+
+    assert probabilities.shape == (len(X), 2)
+
+    assert np.isfinite(probabilities).all()
+
+
+def test_production_missing_training_dataset(
+    experiment,
+    dataset,
+    monkeypatch
+):
+
+    _, validation_df = dataset
+
+    train_mock = Mock()
+
+    monkeypatch.setattr(
+        tracking,
+        "train_model",
+        train_mock
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Both training and validation datasets"
+    ):
+
+        tracking.run_experiment(
+            run_name="invalid_production_run",
+            validation_df=validation_df,
+            data_hash="production_hash.dir"
+        )
+
+    train_mock.assert_not_called()
+
+
+def test_production_missing_validation_dataset(
+    experiment,
+    dataset,
+    monkeypatch
+):
+
+    train_df, _ = dataset
+
+    train_mock = Mock()
+
+    monkeypatch.setattr(
+        tracking,
+        "train_model",
+        train_mock
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Both training and validation datasets"
+    ):
+
+        tracking.run_experiment(
+            run_name="invalid_production_run",
+            train_df=train_df,
+            data_hash="production_hash.dir"
+        )
+
+    train_mock.assert_not_called()
+
+
+@pytest.mark.parametrize("data_hash", [None, "", "   "])
+def test_production_missing_dataset_hash(
+    experiment,
+    dataset,
+    monkeypatch,
+    data_hash
+):
+
+    train_df, validation_df = dataset
+
+    train_mock = Mock()
+
+    monkeypatch.setattr(
+        tracking,
+        "train_model",
+        train_mock
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Dataset version hash is required"
+    ):
+
+        tracking.run_experiment(
+            run_name="invalid_production_run",
+            train_df=train_df,
+            validation_df=validation_df,
+            data_hash=data_hash
+        )
+
+    train_mock.assert_not_called()

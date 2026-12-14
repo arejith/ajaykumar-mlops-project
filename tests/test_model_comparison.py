@@ -317,11 +317,14 @@ def test_comparison_parameters_logged(setup_comparison):
     comparison.compare_models("champion", "challenger")
 
     comparison.mlflow.log_params.assert_called_once_with({
-        "champion_run_id": "champion",
-        "challenger_run_id": "challenger",
-        "data_hash": "test_hash.dir",
-        "validation_samples": 4,
-        "min_auc_gain": MIN_AUC_GAIN
+    "champion_run_id": "champion",
+    "challenger_run_id": "challenger",
+    "data_hash": "test_hash.dir",
+    "champion_data_hash": "test_hash.dir",
+    "challenger_data_hash": "test_hash.dir",
+    "comparison_type": "historical",
+    "validation_samples": 4,
+    "min_auc_gain": 0.01
     })
 
 
@@ -361,4 +364,175 @@ def test_comparison_run_name(setup_comparison):
 
     comparison.mlflow.start_run.assert_called_once_with(
         run_name="champion_challenger_comparison"
+    )
+
+# ==========================================
+# PRODUCTION COMPARISON TESTS
+# ==========================================
+
+def test_production_different_dataset_hashes(setup_comparison):
+
+    setup_comparison["challenger_run"].data.params[
+        "data_hash"
+    ] = "production_hash.dir"
+
+    promote = comparison.compare_models(
+        champion_run_id="champion",
+        challenger_run_id="challenger",
+        validation_df=setup_comparison["validation_df"],
+        data_hash="production_hash.dir"
+    )
+
+    assert promote is True
+
+
+def test_production_challenger_hash_mismatch(setup_comparison):
+
+    with pytest.raises(
+        RuntimeError,
+        match="Challenger dataset version mismatch"
+    ):
+
+        comparison.compare_models(
+            champion_run_id="champion",
+            challenger_run_id="challenger",
+            validation_df=setup_comparison["validation_df"],
+            data_hash="incorrect_hash.dir"
+        )
+
+    comparison.load_model.assert_not_called()
+
+
+@pytest.mark.parametrize("data_hash", [None, "", "   "])
+def test_production_missing_hash(
+    setup_comparison,
+    data_hash
+):
+
+    with pytest.raises(
+        ValueError,
+        match="Dataset version hash is required"
+    ):
+
+        comparison.compare_models(
+            champion_run_id="champion",
+            challenger_run_id="challenger",
+            validation_df=setup_comparison["validation_df"],
+            data_hash=data_hash
+        )
+
+    comparison.load_model.assert_not_called()
+
+
+def test_production_empty_validation_dataset(setup_comparison):
+
+    with pytest.raises(
+        ValueError,
+        match="Validation dataset is empty"
+    ):
+
+        comparison.compare_models(
+            champion_run_id="champion",
+            challenger_run_id="challenger",
+            validation_df=pd.DataFrame(),
+            data_hash="test_hash.dir"
+        )
+
+    comparison.load_model.assert_not_called()
+
+
+def test_production_same_evaluation_dataset(setup_comparison):
+
+    validation_df = setup_comparison["validation_df"].copy()
+
+    comparison.compare_models(
+        champion_run_id="champion",
+        challenger_run_id="challenger",
+        validation_df=validation_df,
+        data_hash="test_hash.dir"
+    )
+
+    calls = comparison.evaluate_model.call_args_list
+
+    assert len(calls) == 2
+
+    assert calls[0].args[0] is setup_comparison["champion"]
+
+    assert calls[1].args[0] is setup_comparison["challenger"]
+
+    assert calls[0].args[1] is validation_df
+
+    assert calls[1].args[1] is validation_df
+
+
+def test_production_skips_historical_preparation(setup_comparison):
+
+    comparison.compare_models(
+        champion_run_id="champion",
+        challenger_run_id="challenger",
+        validation_df=setup_comparison["validation_df"],
+        data_hash="test_hash.dir"
+    )
+
+    comparison.prepare_dataset.assert_not_called()
+
+    comparison.verify_data_integrity.assert_not_called()
+
+    comparison.get_data_hash.assert_not_called()
+
+
+def test_production_parameters_logged(setup_comparison):
+
+    setup_comparison["challenger_run"].data.params[
+        "data_hash"
+    ] = "production_hash.dir"
+
+    comparison.compare_models(
+        champion_run_id="champion",
+        challenger_run_id="challenger",
+        validation_df=setup_comparison["validation_df"],
+        data_hash="production_hash.dir"
+    )
+
+    comparison.mlflow.log_params.assert_called_once_with({
+        "champion_run_id": "champion",
+        "challenger_run_id": "challenger",
+        "data_hash": "production_hash.dir",
+        "champion_data_hash": "test_hash.dir",
+        "challenger_data_hash": "production_hash.dir",
+        "comparison_type": "production",
+        "validation_samples": 4,
+        "min_auc_gain": MIN_AUC_GAIN
+    })
+
+
+def test_production_champion_retained(setup_comparison):
+
+    setup_comparison["challenger_run"].data.params[
+        "data_hash"
+    ] = "production_hash.dir"
+
+    comparison.evaluate_model.side_effect = [
+        {
+            "roc_auc": 0.60,
+            "brier_score": 0.16
+        },
+        {
+            "roc_auc": 0.58,
+            "brier_score": 0.18
+        }
+    ]
+
+    promote = comparison.compare_models(
+        champion_run_id="champion",
+        challenger_run_id="challenger",
+        validation_df=setup_comparison["validation_df"],
+        data_hash="production_hash.dir"
+    )
+
+    assert promote is False
+
+    comparison.mlflow.log_param.assert_any_call(
+        "promotion_decision",
+        "KEEP CHAMPION"
     )
