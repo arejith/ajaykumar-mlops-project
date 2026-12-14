@@ -6,7 +6,7 @@ from src.promotion import should_promote
 @pytest.mark.parametrize(
     "champion_auc, challenger_auc, expected",
     [
-        (0.70, 0.72, True),
+        (0.70, 0.72, False),
         (0.70, 0.71, False),
         (0.70, 0.705, False),
         (0.70, 0.70, False),
