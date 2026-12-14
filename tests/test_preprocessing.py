@@ -326,3 +326,180 @@ def test_preprocess_unknown_dataset():
 def test_preprocessing_rejects_non_dataframe(function, args):
     with pytest.raises(TypeError):
         function(None, *args)
+
+from src.preprocessing import handle_out_of_range_values
+
+
+def test_out_of_range_optional_value():
+
+    df = pd.DataFrame({
+        "max_engine_temp_c": [95, -999, 200]
+    })
+
+    result = handle_out_of_range_values(
+        df,
+        {"max_engine_temp_c": (-60, 300)},
+        {"max_engine_temp_c"},
+        "telemetry"
+    )
+
+    assert len(result) == 3
+    assert pd.isna(result.loc[1, "max_engine_temp_c"])
+    assert result.loc[0, "max_engine_temp_c"] == 95
+    assert result.loc[2, "max_engine_temp_c"] == 200
+
+
+def test_out_of_range_mandatory_value():
+
+    df = pd.DataFrame({
+        "km_today": [100, -50, 5000, 200]
+    })
+
+    result = handle_out_of_range_values(
+        df,
+        {"km_today": (0, 3000)},
+        set(),
+        "telemetry"
+    )
+
+    assert len(result) == 2
+    assert result["km_today"].tolist() == [100, 200]
+
+
+def test_numerical_boundary_values():
+
+    df = pd.DataFrame({
+        "harsh_brake_count": [0, 200, 201, -1]
+    })
+
+    result = handle_out_of_range_values(
+        df,
+        {"harsh_brake_count": (0, 200)},
+        set(),
+        "telemetry"
+    )
+
+    assert result["harsh_brake_count"].tolist() == [0, 200]
+
+
+def test_negative_ambient_temperature_allowed():
+
+    df = pd.DataFrame({
+        "ambient_temp_c": [-40, -20, 0, 40]
+    })
+
+    result = handle_out_of_range_values(
+        df,
+        {"ambient_temp_c": (-100, 70)},
+        set(),
+        "telemetry"
+    )
+
+    pd.testing.assert_frame_equal(df, result)
+
+
+def test_multiple_invalid_values_same_row():
+
+    df = pd.DataFrame({
+        "km_today": [-50, 100],
+        "engine_hours_today": [30, 8]
+    })
+
+    result = handle_out_of_range_values(
+        df,
+        {
+            "km_today": (0, 3000),
+            "engine_hours_today": (0, 24)
+        },
+        set(),
+        "telemetry"
+    )
+
+    assert len(result) == 1
+    assert result.loc[0, "km_today"] == 100
+
+
+def test_all_records_invalid():
+
+    df = pd.DataFrame({
+        "km_today": [-50, 5000]
+    })
+
+    with pytest.raises(ValueError):
+
+        handle_out_of_range_values(
+            df,
+            {"km_today": (0, 3000)},
+            set(),
+            "telemetry"
+        )
+
+
+def test_invalid_mandatory_repair_value():
+
+    df = pd.DataFrame({
+        "downtime_days": [2, -5]
+    })
+
+    with pytest.raises(ValueError):
+
+        handle_out_of_range_values(
+            df,
+            {"downtime_days": (0, 365)},
+            set(),
+            "repairs"
+        )
+
+
+def test_original_dataframe_unchanged():
+
+    df = pd.DataFrame({
+        "max_engine_temp_c": [95, -999]
+    })
+
+    original = df.copy(deep=True)
+
+    handle_out_of_range_values(
+        df,
+        {"max_engine_temp_c": (-60, 300)},
+        {"max_engine_temp_c"},
+        "telemetry"
+    )
+
+    pd.testing.assert_frame_equal(df, original)
+
+
+def test_infinite_values_removed():
+
+    df = pd.DataFrame({
+        "km_today": [100, float("inf"), float("-inf")]
+    })
+
+    result = handle_out_of_range_values(
+        df,
+        {"km_today": (0, 3000)},
+        set(),
+        "telemetry"
+    )
+
+    assert result["km_today"].tolist() == [100]
+def test_numerical_cleaning_empty_repairs_allowed():
+
+    df = pd.DataFrame({
+        "cost_usd": pd.Series(dtype="float64"),
+        "downtime_days": pd.Series(dtype="int64")
+    })
+
+    result = handle_out_of_range_values(
+        df,
+        {
+            "cost_usd": (0, 100_000),
+            "downtime_days": (0, 365)
+        },
+        {"cost_usd"},
+        "repairs"
+    )
+
+    assert result.empty
+
+    pd.testing.assert_frame_equal(df, result)

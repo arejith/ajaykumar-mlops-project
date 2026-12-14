@@ -3,22 +3,17 @@
 import logging
 import pandas as pd
 import numpy as np
-from src.checks import check_dataframe,REPAIR_CATEGORIES,VEHICLE_CATEGORIES
-from src.checks import (
-    TELEMETRY_DTYPES,
-    REPAIR_DTYPES,
-    VEHICLE_DTYPES
-)
-
 from src.checks import (
     check_dataframe,
     VEHICLE_CATEGORIES,
     REPAIR_CATEGORIES,
     VEHICLE_DTYPES,
     TELEMETRY_DTYPES,
-    REPAIR_DTYPES
+    REPAIR_DTYPES,
+    TELEMETRY_RANGES,
+    REPAIR_RANGES,
+    OPTIONAL_MISSING_COLUMNS
 )
-
 
 
 # Date columns 
@@ -50,21 +45,24 @@ PREPROCESSING_CONFIG = {
         "categorical_values": VEHICLE_CATEGORIES,
         "date_columns": (),
         "data_types": VEHICLE_DTYPES,
-        "pii_columns": ()
+        "pii_columns": (),
+        "numerical_ranges": {}
     },
 
     "telemetry": {
         "categorical_values": {},
         "date_columns": TELEMETRY_DATE_COLUMNS,
         "data_types": TELEMETRY_DTYPES,
-        "pii_columns": TELEMETRY_PII_COLUMNS
+        "pii_columns": TELEMETRY_PII_COLUMNS,
+        "numerical_ranges": TELEMETRY_RANGES
     },
 
     "repairs": {
         "categorical_values": REPAIR_CATEGORIES,
         "date_columns": REPAIR_DATE_COLUMNS,
         "data_types": REPAIR_DTYPES,
-        "pii_columns": ()
+        "pii_columns": (),
+        "numerical_ranges": REPAIR_RANGES
     }
 }
 
@@ -273,6 +271,71 @@ def standardize_numerical_values(df: pd.DataFrame,
         )
     return df
 
+def handle_out_of_range_values(
+        df: pd.DataFrame,
+        numerical_ranges: dict[str, tuple],
+        optional_columns: set[str],
+        dataset_type: str) -> pd.DataFrame:
+
+    check_dataframe(df)
+    df = df.copy()
+
+    rows_to_remove = pd.Series(False, index=df.index)
+
+    for column, (minimum, maximum) in numerical_ranges.items():
+
+        if column not in df.columns:
+            raise ValueError(f"Expected numerical column: {column}")
+
+        invalid_mask = (
+            df[column].notna()
+            & ~df[column].between(minimum, maximum)
+        )
+        invalid_count = invalid_mask.sum()
+
+        if invalid_count == 0:
+            continue
+
+        if column in optional_columns:
+            df.loc[invalid_mask, column] = np.nan
+
+            logger.warning(
+                f"Out-of-range values in {column} | "
+                f"Expected range: [{minimum}, {maximum}] | "
+                f"Converted to missing: {invalid_count}"
+            )
+
+        elif dataset_type == "repairs":
+            raise ValueError(
+                f"Invalid mandatory repair values in {column} | "
+                f"Expected range: [{minimum}, {maximum}] | "
+                f"Affected records: {invalid_count}"
+            )
+
+        else:
+            rows_to_remove |= invalid_mask
+
+            logger.warning(
+                f"Out-of-range mandatory values in {column} | "
+                f"Expected range: [{minimum}, {maximum}] | "
+                f"Affected records: {invalid_count}"
+            )
+
+    removed_count = rows_to_remove.sum()
+    df = df.loc[~rows_to_remove].reset_index(drop=True)
+
+    logger.info(
+        f"Numerical cleaning completed | "
+        f"Removed records: {removed_count} | "
+        f"Remaining records: {len(df)}"
+    )
+
+    if removed_count > 0 and df.empty:
+        raise ValueError("No valid records remain after numerical cleaning")
+
+    return df
+
+
 def fit_imputation_values (df: pd.DataFrame,
                            imputation_columns: tuple[str,...]
                            ) -> dict[str,float]:
@@ -415,6 +478,16 @@ def preprocess_dataset(df: pd.DataFrame,
 
     # Remove exact duplicate records
     df = remove_exact_duplicates(df)
+
+    # Handle out-of-range numerical values
+    if config["numerical_ranges"]:
+
+        df = handle_out_of_range_values(
+            df,
+            config["numerical_ranges"],
+            OPTIONAL_MISSING_COLUMNS[dataset_type],
+            dataset_type
+        )
 
     # Remove personally identifiable information
     if config["pii_columns"]:

@@ -44,28 +44,28 @@ REPAIR_COLUMNS ={"repair_id",
                  "downtime_days"
                  }
 
-TELEMETRY_RANGES = {"odometer_km" : (0,float('inf')),
-                    "km_today": (0 , float('inf')),
-                    "engine_hours_today" : (0 , 24),
-                    "idle_min" : (0, float('inf')),
-                    "avg_speed_kmh" : (0, float('inf')),
-                    "harsh_brake_count" : (0, float('-inf')),
-                    "harsh_accel_count" : (0, float('-inf')),
-                    "max_engine_temp_c": (0, float('-inf')),
-                    "min_oil_pressure_kpa": (0, float('-inf')),
-                    "min_battery_v": (0, float('-inf')),
-                    "min_tire_pressure_kpa": (0, float('-inf')),
-                    "fuel_l_per_100km" : (0, float('-inf')),
-                    "active_fault_codes": (0, float('-inf')),
-                    "cargo_load_pct": (0, float('-inf')),
-                    "ambient_temp_c": (0, float('-inf')),
-                    "last_service_date": (0, float('-inf')),
-                    "last_service_odometer_km" : (0, float('-inf'))
-                    }
+TELEMETRY_RANGES = {
+    "odometer_km": (0, 3_000_000),
+    "km_today": (0, 3_000),
+    "engine_hours_today": (0, 24),
+    "idle_min": (0, 1440),
+    "avg_speed_kmh": (0, 160),
+    "harsh_brake_count": (0, 200),
+    "harsh_accel_count": (0, 200),
+    "max_engine_temp_c": (-60, 300),
+    "min_oil_pressure_kpa": (0, 2000),
+    "min_battery_v": (0, 60),
+    "min_tire_pressure_kpa": (0, 1200),
+    "fuel_l_per_100km": (0, 1000),
+    "active_fault_codes": (0, 100),
+    "cargo_load_pct": (0, 200),
+    "ambient_temp_c": (-100, 70),
+    "last_service_odometer_km": (0, 3_000_000)
+}
 
 REPAIR_RANGES = {
-    "cost_usd": (0, float("inf")),
-    "downtime_days": (0, float("inf"))
+    "cost_usd": (0, 100_000),
+    "downtime_days": (0, 365)
 }
 
 VEHICLE_CATEGORIES = {
@@ -588,8 +588,7 @@ def validate_dataset(df: pd.DataFrame,dataset_type: str,
         )
 
     # Numerical range validation
-    # Strict enforcement pending professor approval
-    if config["numerical_ranges"] and not strict:
+    if config["numerical_ranges"]:
 
         found.extend(
             check_numerical_ranges(
