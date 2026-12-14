@@ -6,10 +6,10 @@ ENV PORT=8000
 
 WORKDIR /app
 
-# Install dependencies
-COPY requirements.txt .
+# Install serving dependencies only
+COPY requirements-serving.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements-serving.txt
 
 # Copy application files
 COPY src/ ./src/
@@ -26,5 +26,4 @@ USER appuser
 
 EXPOSE 8000
 
-# Start FastAPI application
 CMD ["sh", "-c", "exec python -m uvicorn serve.app:app --host 0.0.0.0 --port ${PORT:-8000}"]
