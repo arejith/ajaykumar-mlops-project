@@ -1,6 +1,7 @@
 import logging
+import argparse
 
-from prefect import flow, task
+from prefect import flow, task, get_run_logger
 
 from src.orchestration import (
     initial_training_pipeline,
@@ -25,7 +26,38 @@ def initial_training_task() -> str:
 @task(name="Process production batches")
 def production_task() -> list[dict]:
 
-    return run_production_pipeline()
+    logger = get_run_logger()
+
+    results = run_production_pipeline()
+
+    for result in results:
+
+        logger.info(result)
+
+    rejected_batches = [
+
+        result
+
+        for result in results
+
+        if result["action"] == "FIX_DATA"
+    ]
+
+    if rejected_batches:
+
+        reasons = [
+
+            f"{result['month_id']}: {result['reason']}"
+
+            for result in rejected_batches
+        ]
+
+        raise ValueError(
+            "Data validation failed: "
+            + "; ".join(reasons)
+        )
+
+    return results
 
 
 # ==========================================
@@ -51,13 +83,7 @@ def initial_training_flow() -> str:
 )
 def production_flow() -> list[dict]:
 
-    results = production_task()
-
-    for result in results:
-
-        print(result)
-
-    return results
+    return production_task()
 
 
 # ==========================================
@@ -66,6 +92,24 @@ def production_flow() -> list[dict]:
 
 if __name__ == "__main__":
 
-    logging.basicConfig(level=logging.INFO)
+    logging.basicConfig(level=logging.ERROR)
 
-    production_flow()
+    parser = argparse.ArgumentParser(
+        description="Fleet maintenance MLOps pipeline"
+    )
+
+    parser.add_argument(
+        "--initial-training",
+        action="store_true",
+        help="Execute initial historical training"
+    )
+
+    args = parser.parse_args()
+
+    if args.initial_training:
+
+        initial_training_flow()
+
+    else:
+
+        production_flow()

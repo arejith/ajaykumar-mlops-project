@@ -54,3 +54,12 @@ htmlcov/
 # IDE configuration
 .vscode/
 .idea/
+
+# Historical data managed by DVC
+/data/history/
+
+# Generated model artifacts
+/models/
+
+# Original raw datasets
+/raw_files/
