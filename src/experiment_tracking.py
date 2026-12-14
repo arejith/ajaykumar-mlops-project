@@ -21,6 +21,7 @@ from sklearn.metrics import ConfusionMatrixDisplay
 from sklearn.ensemble import RandomForestClassifier
 
 from src.model_io import save_model, MODEL_DIR
+from src.feature_engineering import FEATURE_COLUMNS
 
 from src.get_data_hash import get_data_hash, verify_data_integrity
 
@@ -87,6 +88,20 @@ def run_experiment(
             "validation_samples": len(validation_df)
         })
 
+        # Persist training features for drift monitoring
+        reference_df = train_df[list(FEATURE_COLUMNS)]
+
+        mlflow.log_text(
+            reference_df.to_csv(index=False),
+            "reference_features.csv"
+        )
+
+        logger.info(
+            f"Training reference saved | "
+            f"Records: {len(reference_df)} | "
+            f"Features: {len(reference_df.columns)}"
+        )
+
         # Train model
         model = train_model(
             train_df=train_df,
@@ -147,6 +162,41 @@ def run_experiment(
         logger.info(f"Run completed: {run.info.run_id}")
 
         return run.info.run_id
+
+def load_reference_features(
+    run_id: str
+) -> pd.DataFrame:
+
+    if not isinstance(run_id, str) or not run_id.strip():
+
+        raise ValueError("Invalid model run ID")
+
+    reference_path = mlflow.artifacts.download_artifacts(
+        run_id=run_id,
+        artifact_path="reference_features.csv"
+    )
+
+    reference_df = pd.read_csv(reference_path)
+
+    if reference_df.empty:
+
+        raise ValueError("Reference dataset is empty")
+
+    if list(reference_df.columns) != list(FEATURE_COLUMNS):
+
+        raise ValueError(
+            "Reference dataset feature schema mismatch"
+        )
+
+    logger.info(
+        f"Training reference loaded | "
+        f"Run ID: {run_id} | "
+        f"Records: {len(reference_df)} | "
+        f"Features: {len(reference_df.columns)}"
+    )
+
+    return reference_df
+
 
 def main():
 
