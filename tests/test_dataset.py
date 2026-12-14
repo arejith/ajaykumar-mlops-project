@@ -1,4 +1,4 @@
-
+from unittest.mock import Mock
 import pytest
 import pandas as pd
 
@@ -956,3 +956,377 @@ def test_prepare_dataset_reuses_prepare_features(
     assert validation.shape == (4, 23)
 
     assert test.shape == (4, 23)
+
+# ==========================================
+# UNLABELLED PRODUCTION DATASET TESTS
+# ==========================================
+
+def test_prepare_unlabelled_features(
+    synthetic_history
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    result = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry_dict,
+        include_target=False
+    )
+
+    expected_rows = sum(
+        len(df)
+        for df in telemetry_dict.values()
+    )
+
+    assert result.shape == (
+        expected_rows,
+        22
+    )
+
+    assert TARGET_COLUMN not in result.columns
+
+
+def test_unlabelled_features_column_order(
+    synthetic_history
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    result = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry_dict,
+        include_target=False
+    )
+
+    expected = (
+        ["vehicle_id", "date"]
+        + list(FEATURE_COLUMNS)
+    )
+
+    assert list(result.columns) == expected
+
+
+def test_prepare_single_month_features(
+    synthetic_history
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    month_id = next(iter(telemetry_dict))
+
+    current_telemetry = telemetry_dict[month_id]
+
+    result = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict={
+            month_id: current_telemetry
+        },
+        include_target=False
+    )
+
+    assert len(result) == len(current_telemetry)
+
+    assert result.shape[1] == 22
+
+    assert (
+        result["date"].dt.to_period("M").astype(str)
+        == month_id
+    ).all()
+
+
+def test_unlabelled_features_no_target_generation(
+    synthetic_history,
+    monkeypatch
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    target_mock = Mock(
+        side_effect=AssertionError(
+            "Target generation should not be called"
+        )
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "generate_target",
+        target_mock
+    )
+
+    result = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry_dict,
+        include_target=False
+    )
+
+    assert not result.empty
+
+    target_mock.assert_not_called()
+
+
+def test_unlabelled_features_no_history_loading(
+    synthetic_history,
+    monkeypatch
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    history_mock = Mock(
+        side_effect=AssertionError(
+            "Historical data should not be loaded"
+        )
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "load_history",
+        history_mock
+    )
+
+    result = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry_dict,
+        include_target=False
+    )
+
+    assert not result.empty
+
+    history_mock.assert_not_called()
+
+
+def test_unlabelled_features_no_dataset_splitting(
+    synthetic_history,
+    monkeypatch
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    split_mock = Mock(
+        side_effect=AssertionError(
+            "Dataset splitting should not be called"
+        )
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "split_dataset",
+        split_mock
+    )
+
+    result = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry_dict,
+        include_target=False
+    )
+
+    assert not result.empty
+
+    split_mock.assert_not_called()
+
+
+def test_unlabelled_features_no_repair_preprocessing(
+    synthetic_history,
+    monkeypatch
+):
+
+    vehicles, telemetry_dict, repairs_dict = (
+        synthetic_history
+    )
+
+    preprocess_mock = Mock(
+        wraps=dataset_module.preprocess_dataset
+    )
+
+    monkeypatch.setattr(
+        dataset_module,
+        "preprocess_dataset",
+        preprocess_mock
+    )
+
+    result = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry_dict,
+        repairs_dict=repairs_dict,
+        include_target=False
+    )
+
+    assert not result.empty
+
+    processed_types = [
+        call.args[1]
+        for call in preprocess_mock.call_args_list
+    ]
+
+    assert "vehicles" in processed_types
+
+    assert "telemetry" in processed_types
+
+    assert "repairs" not in processed_types
+
+
+def test_unlabelled_features_excludes_pii(
+    synthetic_history
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    result = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry_dict,
+        include_target=False
+    )
+
+    assert "driver_id" not in result.columns
+
+    assert "driver_name" not in result.columns
+
+
+def test_unlabelled_features_match_labelled_features(
+    synthetic_history
+):
+
+    vehicles, telemetry_dict, repairs_dict = (
+        synthetic_history
+    )
+
+    labelled = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry_dict,
+        repairs_dict=repairs_dict,
+        observation_end="2025-06-30",
+        include_target=True
+    )
+
+    unlabelled = dataset_module.prepare_features(
+        vehicles=vehicles,
+        telemetry_dict=telemetry_dict,
+        include_target=False
+    )
+
+    expected = labelled.drop(
+        columns=[TARGET_COLUMN]
+    )
+
+    pd.testing.assert_frame_equal(
+        unlabelled,
+        expected
+    )
+
+
+def test_labelled_features_requires_repairs(
+    synthetic_history
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    with pytest.raises(
+        ValueError,
+        match="Repair data is required"
+    ):
+
+        dataset_module.prepare_features(
+            vehicles=vehicles,
+            telemetry_dict=telemetry_dict,
+            observation_end="2025-06-30",
+            include_target=True
+        )
+
+
+def test_labelled_features_requires_observation_end(
+    synthetic_history
+):
+
+    vehicles, telemetry_dict, repairs_dict = (
+        synthetic_history
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Observation end is required"
+    ):
+
+        dataset_module.prepare_features(
+            vehicles=vehicles,
+            telemetry_dict=telemetry_dict,
+            repairs_dict=repairs_dict,
+            include_target=True
+        )
+
+
+def test_unlabelled_features_invalid_schema(
+    synthetic_history
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    invalid_telemetry = {
+        month_id: df.drop(
+            columns=["km_today"]
+        )
+        for month_id, df in telemetry_dict.items()
+    }
+
+    with pytest.raises(ValueError):
+
+        dataset_module.prepare_features(
+            vehicles=vehicles,
+            telemetry_dict=invalid_telemetry,
+            include_target=False
+        )
+
+
+def test_unlabelled_features_invalid_vehicle_reference(
+    synthetic_history
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    invalid_telemetry = {
+        month_id: df.assign(
+            vehicle_id="UNKNOWN"
+        )
+        for month_id, df in telemetry_dict.items()
+    }
+
+    with pytest.raises(ValueError):
+
+        dataset_module.prepare_features(
+            vehicles=vehicles,
+            telemetry_dict=invalid_telemetry,
+            include_target=False
+        )
+
+
+def test_unlabelled_features_empty_telemetry(
+    synthetic_history
+):
+
+    vehicles, telemetry_dict, _ = synthetic_history
+
+    empty_telemetry = {
+        month_id: df.iloc[0:0].copy()
+        for month_id, df in telemetry_dict.items()
+    }
+
+    with pytest.raises(ValueError):
+
+        dataset_module.prepare_features(
+            vehicles=vehicles,
+            telemetry_dict=empty_telemetry,
+            include_target=False
+        )
+
+
+def test_unlabelled_features_empty_month_dictionary(
+    synthetic_history
+):
+
+    vehicles, _, _ = synthetic_history
+
+    with pytest.raises(ValueError):
+
+        dataset_module.prepare_features(
+            vehicles=vehicles,
+            telemetry_dict={},
+            include_target=False
+        )

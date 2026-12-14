@@ -31,13 +31,35 @@ logger = logging.getLogger(__name__)
 def prepare_features(
     vehicles: pd.DataFrame,
     telemetry_dict: dict[str, pd.DataFrame],
-    repairs_dict: dict[str, pd.DataFrame],
-    observation_end: str
+    repairs_dict: dict[str, pd.DataFrame] | None = None,
+    observation_end: str | None = None,
+    include_target: bool = True
 ) -> pd.DataFrame:
 
-    logger.info("Starting feature preparation")
+    logger.info(
+        f"Starting feature preparation | "
+        f"Include target: {include_target}"
+    )
 
-    # STEP 1: Preprocess and validate vehicles
+    # STEP 1: Validate preparation arguments
+
+    if include_target:
+
+        if repairs_dict is None:
+
+            raise ValueError(
+                "Repair data is required for "
+                "target generation"
+            )
+
+        if observation_end is None:
+
+            raise ValueError(
+                "Observation end is required for "
+                "target generation"
+            )
+
+    # STEP 2: Preprocess and validate vehicles
 
     clean_vehicles = preprocess_dataset(
         vehicles,
@@ -50,7 +72,7 @@ def prepare_features(
         strict=True
     )
 
-    # STEP 2: Preprocess and validate telemetry
+    # STEP 3: Preprocess and validate telemetry
 
     clean_telemetry_dict = {}
 
@@ -70,37 +92,11 @@ def prepare_features(
 
         clean_telemetry_dict[month_id] = clean_df
 
-    # STEP 3: Preprocess and validate repairs
-
-    clean_repairs_dict = {}
-
-    for month_id, df in repairs_dict.items():
-
-        clean_df = preprocess_dataset(
-            df,
-            "repairs"
-        )
-
-        validate_dataset(
-            clean_df,
-            "repairs",
-            ref_df=clean_vehicles,
-            strict=True
-        )
-
-        clean_repairs_dict[month_id] = clean_df
-
-    # STEP 4: Combine monthly datasets
+    # STEP 4: Combine monthly telemetry
 
     combined_telemetry = combine_monthly_datasets(
         clean_telemetry_dict
     )
-
-    combined_repairs = combine_monthly_datasets(
-        clean_repairs_dict
-    )
-
-    # STEP 5: Cross-month validation
 
     validate_dataset(
         combined_telemetry,
@@ -109,40 +105,73 @@ def prepare_features(
         strict=True
     )
 
-    validate_dataset(
-        combined_repairs,
-        "repairs",
-        ref_df=clean_vehicles,
-        strict=True
-    )
+    if combined_telemetry.empty:
 
-    # STEP 6: Merge vehicle and telemetry data
+        raise ValueError(
+            "Telemetry dataset is empty"
+        )
+
+    # STEP 5: Merge vehicle and telemetry data
 
     merged_df = merge_vehicle_telemetry(
         combined_telemetry,
         clean_vehicles
     )
 
-    # STEP 7: Generate prediction targets
+    # STEP 6: Generate targets only when required
 
-    labeled_df = generate_target(
+    if include_target:
+
+        clean_repairs_dict = {}
+
+        for month_id, df in repairs_dict.items():
+
+            clean_df = preprocess_dataset(
+                df,
+                "repairs"
+            )
+
+            validate_dataset(
+                clean_df,
+                "repairs",
+                ref_df=clean_vehicles,
+                strict=True
+            )
+
+            clean_repairs_dict[month_id] = clean_df
+
+        combined_repairs = combine_monthly_datasets(
+            clean_repairs_dict
+        )
+
+        validate_dataset(
+            combined_repairs,
+            "repairs",
+            ref_df=clean_vehicles,
+            strict=True
+        )
+
+        merged_df = generate_target(
+            merged_df,
+            combined_repairs,
+            observation_end=observation_end
+        )
+
+    # STEP 7: Select required features
+
+    selected_df = select_features(
         merged_df,
-        combined_repairs,
-        observation_end=observation_end
+        include_target=include_target
     )
-
-    # STEP 8: Select model features
-
-    selected_df = select_features(labeled_df)
 
     logger.info(
         f"Feature preparation completed | "
         f"Records: {len(selected_df)} | "
-        f"Columns: {len(selected_df.columns)}"
+        f"Columns: {len(selected_df.columns)} | "
+        f"Include target: {include_target}"
     )
 
     return selected_df
-
 
 # ==========================================
 # HISTORICAL DATASET PREPARATION

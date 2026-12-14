@@ -166,33 +166,48 @@ def generate_target(
 
     return df
 
-def select_features(df: pd.DataFrame) -> pd.DataFrame:
+def select_features(
+    df: pd.DataFrame,
+    include_target: bool = True
+) -> pd.DataFrame:
+
     check_dataframe(df)
 
     required_columns = (
-        METADATA_COLUMNS +
-        FEATURE_COLUMNS +
-        (TARGET_COLUMN,)
+        METADATA_COLUMNS
+        + FEATURE_COLUMNS
     )
 
-    missing_columns = set(required_columns) - set(df.columns)
+    if include_target:
+
+        required_columns += (TARGET_COLUMN,)
+
+    missing_columns = (
+        set(required_columns)
+        - set(df.columns)
+    )
 
     if missing_columns:
+
         logger.error(
-            f"Missing required feature columns: {missing_columns}"
+            f"Missing required feature columns: "
+            f"{missing_columns}"
         )
 
         raise ValueError(
-            f"Missing required feature columns: {missing_columns}"
+            f"Missing required feature columns: "
+            f"{missing_columns}"
         )
 
-    selected_df = df[list(required_columns)].copy()
+    selected_df = df[
+        list(required_columns)
+    ].copy()
 
     logger.info(
         f"Feature selection completed | "
         f"Numerical features: {len(NUMERICAL_FEATURES)} | "
         f"Categorical features: {len(CATEGORICAL_FEATURES)} | "
-        f"Total model features: {len(FEATURE_COLUMNS)} | "
+        f"Include target: {include_target} | "
         f"Dataset shape: {selected_df.shape}"
     )
 
