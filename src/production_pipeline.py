@@ -6,32 +6,94 @@ from src.experiment_tracking import initialize_experiment
 from src.model_registry import get_champion
 from src.monitoring import monitor_champion
 from src.retrain import retrain_candidate
+from src.dataset import prepare_production_dataset
+from src.get_data_hash import verify_data_integrity
+from src.production_versioning import version_production_dataset
 
 
 logger = logging.getLogger(__name__)
 
+
+# ==========================================
+# PREPARE RETRAINING DATA
+# ==========================================
+
+def prepare_retraining_data(
+    window_id: str
+) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+
+    logger.info(
+        f"Preparing retraining datasets: {window_id}"
+    )
+
+    # Verify historical data
+
+    if not verify_data_integrity():
+
+        raise RuntimeError(
+            "Historical dataset integrity verification failed"
+        )
+
+    # Prepare training and evaluation datasets
+
+    train_df, evaluation_df = prepare_production_dataset(
+        through_period=window_id
+    )
+
+    # Verify historical data again
+
+    if not verify_data_integrity():
+
+        raise RuntimeError(
+            "Historical dataset changed during preparation"
+        )
+
+    # Version the retraining datasets
+
+    version = version_production_dataset(
+        train_df=train_df,
+        evaluation_df=evaluation_df,
+        through_period=window_id
+    )
+
+    logger.info(
+        f"Production dataset hash: {version['data_hash']}"
+    )
+
+    return train_df, evaluation_df, version
+
+
+# ==========================================
+# PRODUCTION PIPELINE
+# ==========================================
 
 def production_pipeline(
     current_df: pd.DataFrame,
     window_id: str,
     train_df: pd.DataFrame | None = None,
     evaluation_df: pd.DataFrame | None = None,
-    data_hash: str | None = None
+    data_hash: str | None = None,
+    auto_retrain: bool = False
 ) -> dict:
 
-    logger.info(
-        f"Starting production pipeline | Window: {window_id}"
-    )
+    # Validate configuration
 
-    # ==========================================
-    # INITIALIZE EXPERIMENT
-    # ==========================================
+    if auto_retrain and (
+        train_df is not None
+        or evaluation_df is not None
+        or data_hash is not None
+    ):
+
+        raise ValueError(
+            "Automatic retraining cannot be combined "
+            "with externally supplied training datasets"
+        )
+
+    # Initialize MLflow
 
     initialize_experiment()
 
-    # ==========================================
-    # RETRIEVE CURRENT CHAMPION
-    # ==========================================
+    # Retrieve champion
 
     champion = get_champion()
 
@@ -42,28 +104,15 @@ def production_pipeline(
         )
 
     champion_run_id = champion.run_id
-
     champion_version = str(champion.version)
 
-    logger.info(
-        f"Current champion | "
-        f"Version: {champion_version} | "
-        f"Run ID: {champion_run_id}"
-    )
-
-    # ==========================================
-    # MONITOR CURRENT DATA
-    # ==========================================
+    # Monitor champion
 
     _, max_psi, alert_decision = monitor_champion(
         champion_run_id=champion_run_id,
         current_df=current_df,
         window_id=window_id
     )
-
-    # ==========================================
-    # INITIALIZE OPERATIONAL RESULT
-    # ==========================================
 
     result = {
         "window_id": window_id,
@@ -74,12 +123,11 @@ def production_pipeline(
         "champion_version": champion_version,
         "retrained": False,
         "promoted": False,
-        "retraining_result": None
+        "retraining_result": None,
+        "dataset_version": None
     }
 
-    # ==========================================
-    # NO PERSISTENT DRIFT
-    # ==========================================
+    # No persistent drift
 
     if alert_decision == "ok":
 
@@ -89,9 +137,7 @@ def production_pipeline(
             "No persistent drift detected"
         )
 
-    # ==========================================
-    # MODERATE PERSISTENT DRIFT
-    # ==========================================
+    # Moderate persistent drift
 
     elif alert_decision == "WARN: investigate":
 
@@ -101,13 +147,21 @@ def production_pipeline(
             "Persistent moderate drift detected"
         )
 
-    # ==========================================
-    # SIGNIFICANT PERSISTENT DRIFT
-    # ==========================================
+    # Significant persistent drift
 
     elif alert_decision == "ACT: retrain candidate":
 
-        # Check availability of prepared datasets
+        if auto_retrain:
+
+            train_df, evaluation_df, version = (
+                prepare_retraining_data(
+                    window_id=window_id
+                )
+            )
+
+            data_hash = version["data_hash"]
+
+            result["dataset_version"] = version
 
         if (
             train_df is None
@@ -124,8 +178,6 @@ def production_pipeline(
             )
 
         else:
-
-            # Reuse existing retraining function
 
             retraining_result = retrain_candidate(
                 train_df=train_df,
@@ -153,30 +205,18 @@ def production_pipeline(
                 retraining_result
             )
 
-    # ==========================================
-    # INVALID MONITORING DECISION
-    # ==========================================
-
     else:
 
         raise ValueError(
             f"Unknown monitoring decision: {alert_decision}"
         )
 
-    # ==========================================
-    # LOG OPERATIONAL DECISION
-    # ==========================================
-
     logger.info(
         f"Production pipeline completed | "
         f"Window: {window_id} | "
-        f"Maximum PSI: {max_psi:.4f} | "
         f"Action: {result['action']} | "
-        f"Monitored champion: "
-        f"{result['monitored_champion_version']} | "
-        f"Current champion: "
-        f"{result['champion_version']} | "
-        f"Reason: {result['reason']}"
+        f"Champion: {result['champion_version']} | "
+        f"Promoted: {result['promoted']}"
     )
 
     return result
