@@ -9,6 +9,12 @@ from src.model_io import load_model
 
 from pathlib import Path
 from src.model_io import save_model
+import json
+import hashlib
+
+from datetime import datetime, timezone
+
+from src.config import CLASSIFICATION_THRESHOLD
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -104,6 +110,7 @@ def set_champion(version:str):
     logger.info(f"Champion model version : {version}")
 
 def export_champion() -> None:
+
     client = MlflowClient()
 
     champion = client.get_model_version_by_alias(
@@ -119,11 +126,47 @@ def export_champion() -> None:
 
     serving_dir = PROJECT_ROOT / SERVING_MODEL_DIRECTORY
 
-    save_model(model, path= serving_dir/"model.joblib")
+    model_path = save_model(
+        model,
+        path=serving_dir / "model.joblib"
+    )
 
     (serving_dir / "VERSION").write_text(version)
 
-    logger.info(f"Exported champion version: {version}")
+    # Calculate model artifact checksum
+    with model_path.open("rb") as file:
+
+        model_hash = hashlib.file_digest(
+            file,
+            "sha256"
+        ).hexdigest()
+
+    # Export registered model metadata
+    metadata = {
+        "model_name": REGISTERED_MODEL_NAME,
+        "model_version": version,
+        "model_alias": "champion",
+        "run_id": champion.run_id,
+        "classification_threshold": CLASSIFICATION_THRESHOLD,
+        "artifact_sha256": model_hash,
+        "exported_at": datetime.now(timezone.utc).isoformat()
+    }
+
+    metadata_path = serving_dir / "metadata.json"
+
+    metadata_path.write_text(
+        json.dumps(metadata, indent=4),
+        encoding="utf-8"
+    )
+
+    logger.info(
+        f"Exported champion version: {version} | "
+        f"Run ID: {champion.run_id}"
+    )
+
+    logger.info(
+        f"Model metadata exported: {metadata_path}"
+    )
 
 
 def main():
