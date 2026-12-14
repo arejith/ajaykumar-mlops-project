@@ -659,3 +659,491 @@ def test_pipeline_retrieves_champion_once(datasets, mocked_pipeline):
 
     mocked_pipeline["get_champion"].assert_called_once_with()
     mocked_pipeline["monitor_champion"].assert_called_once()
+
+
+# ==========================================
+# AUTOMATIC CONDITIONAL RETRAINING TESTS
+# ==========================================
+
+@pytest.fixture
+def mocked_auto_retraining(
+    monkeypatch,
+    datasets
+):
+
+    _, _, train_df, evaluation_df = datasets
+
+    integrity_mock = Mock(
+        return_value=True
+    )
+
+    preparation_mock = Mock(
+        return_value=(
+            train_df,
+            evaluation_df
+        )
+    )
+
+    versioning_mock = Mock(
+        return_value={
+            "snapshot_id": "synthetic_snapshot",
+            "data_hash": "production_hash.dir"
+        }
+    )
+
+    monkeypatch.setattr(
+        production,
+        "verify_data_integrity",
+        integrity_mock
+    )
+
+    monkeypatch.setattr(
+        production,
+        "prepare_production_dataset",
+        preparation_mock
+    )
+
+    monkeypatch.setattr(
+        production,
+        "version_production_dataset",
+        versioning_mock
+    )
+
+    return {
+        "integrity": integrity_mock,
+        "preparation": preparation_mock,
+        "versioning": versioning_mock
+    }
+
+
+# ==========================================
+# NO AUTOMATIC RETRAINING FOR WAIT OR WARN
+# ==========================================
+
+@pytest.mark.parametrize(
+    "alert_decision,expected_action",
+    [
+        ("ok", "WAIT"),
+        ("WARN: investigate", "INVESTIGATE")
+    ]
+)
+def test_auto_retraining_skipped(
+    datasets,
+    mocked_pipeline,
+    mocked_auto_retraining,
+    alert_decision,
+    expected_action
+):
+
+    _, current_df, _, _ = datasets
+
+    mocked_pipeline["monitor_champion"].return_value = (
+        pd.DataFrame(),
+        0.15,
+        alert_decision
+    )
+
+    result = production.production_pipeline(
+        current_df=current_df,
+        window_id="2025-07",
+        auto_retrain=True
+    )
+
+    assert result["action"] == expected_action
+
+    assert result["retrained"] is False
+
+    assert result["dataset_version"] is None
+
+    for mock in mocked_auto_retraining.values():
+
+        mock.assert_not_called()
+
+    mocked_pipeline[
+        "retrain_candidate"
+    ].assert_not_called()
+
+
+# ==========================================
+# SUCCESSFUL AUTOMATIC RETRAINING
+# ==========================================
+
+def test_auto_retraining_success(
+    datasets,
+    mocked_pipeline,
+    mocked_auto_retraining
+):
+
+    _, current_df, train_df, evaluation_df = datasets
+
+    mocked_pipeline["monitor_champion"].return_value = (
+        pd.DataFrame(),
+        0.35,
+        "ACT: retrain candidate"
+    )
+
+    result = production.production_pipeline(
+        current_df=current_df,
+        window_id="2025-09",
+        auto_retrain=True
+    )
+
+    assert result["action"] == "RETRAIN"
+
+    assert result["retrained"] is True
+
+    assert result["promoted"] is True
+
+    assert result["champion_version"] == "4"
+
+    assert result["dataset_version"] == (
+        mocked_auto_retraining[
+            "versioning"
+        ].return_value
+    )
+
+    assert mocked_auto_retraining[
+        "integrity"
+    ].call_count == 2
+
+    mocked_auto_retraining[
+        "preparation"
+    ].assert_called_once_with(
+        through_period="2025-09"
+    )
+
+    versioning_arguments = mocked_auto_retraining[
+        "versioning"
+    ].call_args.kwargs
+
+    assert versioning_arguments["train_df"] is train_df
+
+    assert versioning_arguments[
+        "evaluation_df"
+    ] is evaluation_df
+
+    assert versioning_arguments[
+        "through_period"
+    ] == "2025-09"
+
+    retraining_arguments = mocked_pipeline[
+        "retrain_candidate"
+    ].call_args.kwargs
+
+    assert retraining_arguments["train_df"] is train_df
+
+    assert retraining_arguments[
+        "evaluation_df"
+    ] is evaluation_df
+
+    assert retraining_arguments[
+        "data_hash"
+    ] == "production_hash.dir"
+
+
+# ==========================================
+# EXECUTION ORDER
+# ==========================================
+
+def test_auto_retraining_execution_order(
+    datasets,
+    mocked_pipeline,
+    mocked_auto_retraining
+):
+
+    _, current_df, _, _ = datasets
+
+    mocked_pipeline["monitor_champion"].return_value = (
+        pd.DataFrame(),
+        0.35,
+        "ACT: retrain candidate"
+    )
+
+    execution = Mock()
+
+    execution.attach_mock(
+        mocked_pipeline["monitor_champion"],
+        "monitor"
+    )
+
+    execution.attach_mock(
+        mocked_auto_retraining["integrity"],
+        "integrity"
+    )
+
+    execution.attach_mock(
+        mocked_auto_retraining["preparation"],
+        "prepare"
+    )
+
+    execution.attach_mock(
+        mocked_auto_retraining["versioning"],
+        "version"
+    )
+
+    execution.attach_mock(
+        mocked_pipeline["retrain_candidate"],
+        "retrain"
+    )
+
+    production.production_pipeline(
+        current_df=current_df,
+        window_id="2025-09",
+        auto_retrain=True
+    )
+
+    assert [
+        call[0]
+        for call in execution.mock_calls
+    ] == [
+        "monitor",
+        "integrity",
+        "prepare",
+        "integrity",
+        "version",
+        "retrain"
+    ]
+
+
+# ==========================================
+# HISTORICAL INTEGRITY FAILURE
+# ==========================================
+
+def test_auto_retraining_historical_integrity_failure(
+    datasets,
+    mocked_pipeline,
+    mocked_auto_retraining
+):
+
+    _, current_df, _, _ = datasets
+
+    mocked_pipeline["monitor_champion"].return_value = (
+        pd.DataFrame(),
+        0.35,
+        "ACT: retrain candidate"
+    )
+
+    mocked_auto_retraining[
+        "integrity"
+    ].return_value = False
+
+    with pytest.raises(
+        RuntimeError,
+        match="Historical dataset integrity"
+    ):
+
+        production.production_pipeline(
+            current_df=current_df,
+            window_id="2025-09",
+            auto_retrain=True
+        )
+
+    mocked_auto_retraining[
+        "preparation"
+    ].assert_not_called()
+
+    mocked_auto_retraining[
+        "versioning"
+    ].assert_not_called()
+
+    mocked_pipeline[
+        "retrain_candidate"
+    ].assert_not_called()
+
+
+def test_auto_retraining_history_changed_during_preparation(
+    datasets,
+    mocked_pipeline,
+    mocked_auto_retraining
+):
+
+    _, current_df, _, _ = datasets
+
+    mocked_pipeline["monitor_champion"].return_value = (
+        pd.DataFrame(),
+        0.35,
+        "ACT: retrain candidate"
+    )
+
+    mocked_auto_retraining[
+        "integrity"
+    ].side_effect = [True, False]
+
+    with pytest.raises(
+        RuntimeError,
+        match="Historical dataset changed"
+    ):
+
+        production.production_pipeline(
+            current_df=current_df,
+            window_id="2025-09",
+            auto_retrain=True
+        )
+
+    mocked_auto_retraining[
+        "versioning"
+    ].assert_not_called()
+
+    mocked_pipeline[
+        "retrain_candidate"
+    ].assert_not_called()
+
+
+# ==========================================
+# DATASET PREPARATION FAILURE
+# ==========================================
+
+def test_auto_retraining_preparation_failure(
+    datasets,
+    mocked_pipeline,
+    mocked_auto_retraining
+):
+
+    _, current_df, _, _ = datasets
+
+    mocked_pipeline["monitor_champion"].return_value = (
+        pd.DataFrame(),
+        0.35,
+        "ACT: retrain candidate"
+    )
+
+    mocked_auto_retraining[
+        "preparation"
+    ].side_effect = ValueError(
+        "Missing accepted production months"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Missing accepted production months"
+    ):
+
+        production.production_pipeline(
+            current_df=current_df,
+            window_id="2025-09",
+            auto_retrain=True
+        )
+
+    mocked_auto_retraining[
+        "versioning"
+    ].assert_not_called()
+
+    mocked_pipeline[
+        "retrain_candidate"
+    ].assert_not_called()
+
+
+# ==========================================
+# DVC VERSIONING FAILURE
+# ==========================================
+
+def test_auto_retraining_versioning_failure(
+    datasets,
+    mocked_pipeline,
+    mocked_auto_retraining
+):
+
+    _, current_df, _, _ = datasets
+
+    mocked_pipeline["monitor_champion"].return_value = (
+        pd.DataFrame(),
+        0.35,
+        "ACT: retrain candidate"
+    )
+
+    mocked_auto_retraining[
+        "versioning"
+    ].side_effect = RuntimeError(
+        "Production dataset integrity failed"
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Production dataset integrity"
+    ):
+
+        production.production_pipeline(
+            current_df=current_df,
+            window_id="2025-09",
+            auto_retrain=True
+        )
+
+    mocked_pipeline[
+        "retrain_candidate"
+    ].assert_not_called()
+
+
+# ==========================================
+# CANDIDATE REJECTED
+# ==========================================
+
+def test_auto_retraining_candidate_rejected(
+    datasets,
+    mocked_pipeline,
+    mocked_auto_retraining
+):
+
+    _, current_df, _, _ = datasets
+
+    mocked_pipeline["monitor_champion"].return_value = (
+        pd.DataFrame(),
+        0.35,
+        "ACT: retrain candidate"
+    )
+
+    mocked_pipeline[
+        "retrain_candidate"
+    ].return_value.update(
+        promoted=False,
+        champion_version="3",
+        decision="KEEP CHAMPION"
+    )
+
+    result = production.production_pipeline(
+        current_df=current_df,
+        window_id="2025-09",
+        auto_retrain=True
+    )
+
+    assert result["retrained"] is True
+
+    assert result["promoted"] is False
+
+    assert result["champion_version"] == "3"
+
+    assert result["reason"] == "KEEP CHAMPION"
+
+    assert result["dataset_version"] is not None
+
+    mocked_auto_retraining[
+        "versioning"
+    ].assert_called_once()
+
+
+# ==========================================
+# INVALID CONFIGURATION
+# ==========================================
+
+def test_auto_retraining_conflicting_arguments(
+    datasets,
+    mocked_pipeline,
+    mocked_auto_retraining
+):
+
+    _, current_df, train_df, _ = datasets
+
+    with pytest.raises(
+        ValueError,
+        match="Automatic retraining cannot be combined"
+    ):
+
+        production.production_pipeline(
+            current_df=current_df,
+            window_id="2025-09",
+            train_df=train_df,
+            auto_retrain=True
+        )
+
+    mocked_pipeline[
+        "initialize_experiment"
+    ].assert_not_called()
