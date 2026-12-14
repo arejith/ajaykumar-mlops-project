@@ -1,7 +1,7 @@
 **
 
 !Dockerfile
-!requirements.txt
+!requirements-serving.txt
 
 !src/
 !src/**
