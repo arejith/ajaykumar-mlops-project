@@ -163,6 +163,44 @@ The existing champion was retained, and production predictions were successfully
 
 This experiment demonstrates the system's ability to handle upstream schema evolution, measurement unit changes and inconsistent date formats without weakening validation rules or modifying the model's expected feature schema.
 
+### November 2025 — Persistent Drift Detection and Champion Retention
+
+The November production batch successfully passed data validation without requiring corrective patches.
+
+The maximum PSI increased from 0.647856 in October to 1.599572 in November. Persistent significant drift satisfied the configured consecutive-window requirement, triggering automatic candidate retraining using the cumulative accepted dataset through November 2025.
+
+#### Production Monitoring Results
+
+| Parameter | Result |
+|---|---|
+| Production window | November 2025 |
+| Data validation | PASSED |
+| Corrective patches | Not required |
+| Maximum PSI | 1.599572 |
+| Alert decision | ACT: retrain candidate |
+| Operational decision | RETRAIN |
+| Training samples | 40,846 |
+| Evaluation samples | 2,091 |
+| Candidate retrained | Yes |
+| Candidate promoted | No |
+| Previous champion | Version 2 |
+| Current champion | Version 2 |
+| Promotion decision | KEEP CHAMPION |
+| Deployment | NOT_REQUIRED |
+| Prediction generation | Withheld |
+| Prefect execution | Completed |
+
+The production workflow automatically generated a new versioned training and evaluation dataset using DVC.
+
+Although persistent significant drift triggered candidate retraining, the candidate did not satisfy the configured promotion policy. Consequently, Version 2 was retained as the champion, and deployment was not required.
+
+Production predictions were withheld due to the significant persistent drift alert.
+
+This demonstrates that the system independently evaluates data drift and model promotion. Retraining does not necessarily result in model replacement, thereby preventing the deployment of candidates that fail to satisfy the predefined acceptance criteria.
+
+Patch: **Not Required**
+
+
 
 **Evidence:**
 screenshots: patches/screenshots
