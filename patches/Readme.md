@@ -201,6 +201,74 @@ This demonstrates that the system independently evaluates data drift and model p
 Patch: **Not Required**
 
 
+### November 2025 — Persistent Drift Detection and Champion Retention
+
+The November production batch successfully passed data validation without requiring corrective patches.
+
+The maximum PSI increased from 0.647856 in October to 1.599572 in November. Persistent significant drift satisfied the configured consecutive-window requirement, triggering automatic candidate retraining using the cumulative accepted dataset through November 2025.
+
+#### Production Monitoring Results
+
+| Parameter | Result |
+|---|---|
+| Production window | November 2025 |
+| Data validation | PASSED |
+| Corrective patches | Not required |
+| Maximum PSI | 1.599572 |
+| Alert decision | ACT: retrain candidate |
+| Operational decision | RETRAIN |
+| Training samples | 40,846 |
+| Evaluation samples | 2,091 |
+| Candidate retrained | Yes |
+| Candidate promoted | No |
+| Previous champion | Version 2 |
+| Current champion | Version 2 |
+| Promotion decision | KEEP CHAMPION |
+| Deployment | NOT_REQUIRED |
+| Prediction generation | Withheld |
+| Prefect execution | Completed |
+
+The production workflow automatically generated a new versioned training and evaluation dataset using DVC.
+
+Although persistent significant drift triggered candidate retraining, the candidate did not satisfy the configured promotion policy. Consequently, Version 2 was retained as the champion, and deployment was not required.
+
+Production predictions were withheld due to the significant persistent drift alert.
+
+This demonstrates that the system independently evaluates data drift and model promotion. Retraining does not necessarily result in model replacement, thereby preventing the deployment of candidates that fail to satisfy the predefined acceptance criteria.
+
+### December 2025 — Final Production Window and Champion Retention
+
+The December production batch successfully passed data validation and proceeded to drift monitoring.
+
+The maximum PSI increased from 1.599572 in November to 2.418807 in December. Persistent significant drift triggered automatic candidate retraining using the cumulative accepted dataset through December 2025.
+
+#### Production Monitoring Results
+
+| Parameter | Result |
+|---|---|
+| Production window | December 2025 |
+| Data validation | PASSED |
+| Maximum PSI | 2.418807 |
+| Alert decision | ACT: retrain candidate |
+| Operational decision | RETRAIN |
+| Training samples | 44,879 |
+| Evaluation samples | 2,444 |
+| Candidate retrained | Yes |
+| Candidate promoted | No |
+| Previous champion | Version 2 |
+| Final champion | Version 2 |
+| Promotion decision | KEEP CHAMPION |
+| Deployment | NOT_REQUIRED |
+| Prediction generation | Withheld |
+| Prefect execution | Completed |
+
+A new DVC snapshot was automatically created containing the prepared training and evaluation datasets.
+
+Despite persistent significant drift, the retrained candidate did not satisfy the configured promotion policy. Consequently, Version 2 was retained as the final champion, and deployment was not required.
+
+Production predictions were withheld due to the persistent significant drift alert.
+
+The successful completion of December concludes the six-month production simulation, demonstrating automated batch discovery, data validation, corrective patching, cumulative dataset versioning, drift monitoring, conditional retraining and controlled model promotion.
 
 **Evidence:**
 screenshots: patches/screenshots
