@@ -331,6 +331,13 @@ The original source files should remain unchanged.
 
 The Prefect production workflow is configured for monthly execution. At each scheduled execution, the workflow checks the incoming directory for new production batches.
 
+Start the scheduled production pipeline:
+
+```bash
+python -m src.workflows.prefect_pipeline --schedule
+```
+
+
 The production workflow handles:
 
 1. Incoming batch discovery.
