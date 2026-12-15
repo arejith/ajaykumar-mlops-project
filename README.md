@@ -6,7 +6,7 @@
 
 ## Results and Supporting Documentation
 
-- **Production Results:** [View Results](patches/Readme)
+- **Production Results:** [View Results](patches/Readme.md)
 - **Result Screenshots:** [View Evidence (PDF)](patches/screenshots/result_screenshots.pdf)
 - **Model Card:** [View Model Card](docs/model_card.md)
 - **Promotion Rules:** [View Promotion Rules](docs/promotion_rules.md)
