@@ -117,6 +117,52 @@ Automatic external deployment was disabled during the local production simulatio
 
 This demonstrates successful data correction, automatic batch reprocessing, cumulative dataset versioning, conditional retraining and model promotion.
 
+### October 2025 — Schema Evolution, Date Normalization and Drift Monitoring
+
+The initial October production batch failed validation due to two upstream data format changes.
+
+The first issue involved a change in the engine temperature measurement unit from Celsius to Fahrenheit. The expected column, `max_engine_temp_c`, was replaced by `max_engine_temp_f`. A corrective patch was implemented to convert the temperature values to Celsius and restore the expected column name.
+
+Following this correction, the batch failed temporal validation because the dates were provided in DD/MM/YYYY format rather than the expected YYYY-MM-DD format. Incorrect date interpretation resulted in 1,371 records being identified as outside the expected production period.
+
+A second corrective patch was implemented to explicitly parse the dates using DD/MM/YYYY and normalize them to ISO format, avoiding unnecessary removal of valid telemetry records.
+
+#### Corrective Patches
+
+| Issue | Corrective action | Patch |
+|---|---|---|
+| Temperature unit change | Fahrenheit-to-Celsius conversion and column rename | `patch_2025_10.py` |
+| Date format change | DD/MM/YYYY to YYYY-MM-DD normalization | `patch_2025_10_2.py` |
+
+#### Production Monitoring Results
+
+| Parameter | Result |
+|---|---|
+| Production window | October 2025 |
+| Initial validation | FAILED |
+| Initial decision | FIX_DATA |
+| Corrective patches | 2 |
+| Final validation | PASSED |
+| Maximum PSI | 0.647856 |
+| Alert decision | `ok` |
+| Operational decision | WAIT |
+| Candidate retrained | No |
+| Candidate promoted | No |
+| Champion version | 2 |
+| New retraining dataset snapshot | Not required |
+| Prediction generation | Successful |
+| Prefect task execution | Completed |
+
+Following the successful application of both corrective patches, the October batch passed validation and proceeded to drift monitoring.
+
+The maximum PSI decreased from 4.069515 in September to 0.647856 in October. October was monitored against the newly promoted champion, Version 2.
+
+Although distribution drift remained present, the consecutive-window requirement for persistent drift was not satisfied. Therefore, the operational decision was WAIT, and no candidate retraining or model promotion was performed.
+
+The existing champion was retained, and production predictions were successfully generated.
+
+This experiment demonstrates the system's ability to handle upstream schema evolution, measurement unit changes and inconsistent date formats without weakening validation rules or modifying the model's expected feature schema.
+
 
 **Evidence:**
 screenshots: patches/screenshots
