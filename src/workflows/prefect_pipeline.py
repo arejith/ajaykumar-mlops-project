@@ -86,6 +86,7 @@ def production_flow() -> list[dict]:
     return production_task()
 
 
+
 # ==========================================
 # MAIN
 # ==========================================
@@ -98,10 +99,18 @@ if __name__ == "__main__":
         description="Fleet maintenance MLOps pipeline"
     )
 
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+
+    group.add_argument(
         "--initial-training",
         action="store_true",
         help="Execute initial historical training"
+    )
+
+    group.add_argument(
+        "--schedule",
+        action="store_true",
+        help="Start scheduled production processing"
     )
 
     args = parser.parse_args()
@@ -110,6 +119,14 @@ if __name__ == "__main__":
 
         initial_training_flow()
 
+    elif args.schedule:
+
+        production_flow.serve(
+            name="fleet-production-scheduler",
+            cron="* * * * *",
+            limit=1
+        )
+
     else:
 
-        production_flow()
+        production_flow() 
