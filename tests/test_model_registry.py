@@ -39,6 +39,18 @@ def mock_export(monkeypatch, tmp_path, mock_registry):
         )
     )
 
+    # Mock training run lineage
+    mock_registry.get_run.return_value = SimpleNamespace(
+        data=SimpleNamespace(
+            params={
+                "data_hash": "test-data-hash"
+            },
+            tags={
+                "mlflow.source.git.commit": "test-git-commit"
+            }
+        )
+    )
+
     monkeypatch.setattr(
         registry,
         "PROJECT_ROOT",
@@ -250,6 +262,7 @@ def test_get_champion(mock_registry):
         "champion"
     )
 
+
 def test_get_champion_not_found(mock_registry):
 
     error = registry.MlflowException(
@@ -450,3 +463,127 @@ def test_export_does_not_change_champion(mock_export):
     registry.export_champion()
 
     mock_export.client.set_registered_model_alias.assert_not_called()
+
+
+# ============================================================
+# DATA AND CODE LINEAGE
+# ============================================================
+
+def test_export_data_hash(mock_export, tmp_path):
+
+    registry.export_champion()
+
+    metadata_path = (
+        tmp_path
+        / registry.SERVING_MODEL_DIRECTORY
+        / "metadata.json"
+    )
+
+    metadata = json.loads(
+        metadata_path.read_text()
+    )
+
+    assert metadata["data_hash"] == "test-data-hash"
+
+
+def test_export_training_git_commit(mock_export, tmp_path):
+
+    registry.export_champion()
+
+    metadata_path = (
+        tmp_path
+        / registry.SERVING_MODEL_DIRECTORY
+        / "metadata.json"
+    )
+
+    metadata = json.loads(
+        metadata_path.read_text()
+    )
+
+    assert metadata["training_git_commit"] == (
+        "test-git-commit"
+    )
+
+
+def test_export_uses_champion_run_lineage(mock_export):
+
+    registry.export_champion()
+
+    mock_export.client.get_run.assert_called_once_with(
+        "test-run-id"
+    )
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"data_hash": ""},
+        {"data_hash": "   "},
+        {"data_hash": None}
+    ]
+)
+def test_export_missing_data_hash(mock_export, params):
+
+    mock_export.client.get_run.return_value.data.params = (
+        params
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Missing dataset hash"
+    ):
+
+        registry.export_champion()
+
+    # Prevent artifact generation without data lineage
+    mock_export.load.assert_not_called()
+
+    mock_export.save.assert_not_called()
+
+
+def test_export_missing_git_commit(mock_export, tmp_path):
+
+    mock_export.client.get_run.return_value.data.tags = {}
+
+    registry.export_champion()
+
+    metadata_path = (
+        tmp_path
+        / registry.SERVING_MODEL_DIRECTORY
+        / "metadata.json"
+    )
+
+    metadata = json.loads(
+        metadata_path.read_text()
+    )
+
+    assert metadata["training_git_commit"] is None
+
+
+def test_export_preserves_champion_data_hash(
+    mock_export,
+    tmp_path
+):
+
+    mock_export.client.get_run.return_value.data.params = {
+        "data_hash": "original-champion-dataset-hash"
+    }
+
+    registry.export_champion()
+
+    metadata_path = (
+        tmp_path
+        / registry.SERVING_MODEL_DIRECTORY
+        / "metadata.json"
+    )
+
+    metadata = json.loads(
+        metadata_path.read_text()
+    )
+
+    assert metadata["data_hash"] == (
+        "original-champion-dataset-hash"
+    )
+
+    assert metadata["run_id"] == "test-run-id"

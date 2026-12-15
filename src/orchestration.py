@@ -51,6 +51,7 @@ from src.production_pipeline import production_pipeline
 from src.model_io import load_model
 
 from src.feature_engineering import FEATURE_COLUMNS
+from src.deployment import deploy_champion 
 
 
 logger = logging.getLogger(__name__)
@@ -174,6 +175,16 @@ def initial_training_pipeline() -> str:
         f"Champion version: {selected_version}"
     )
 
+    # STEP 11: Deploy newly promoted champion
+
+    if promote or champion is None:
+
+        deployment_result = deploy_champion()
+
+        logger.info(
+            f"Deployment result: {deployment_result}"
+        )
+    
     return selected_version
 
 

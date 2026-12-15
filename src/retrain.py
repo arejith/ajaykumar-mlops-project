@@ -12,6 +12,7 @@ from src.config import (
 
 from src.experiment_tracking import run_experiment
 from src.model_comparison import compare_models
+from src.deployment import deploy_champion
 
 from src.model_registry import (
     get_champion,
@@ -148,18 +149,25 @@ def retrain_candidate(
     # ==========================================
 
     export_champion()
+    deployment_result = {
+    "status": "NOT_REQUIRED"
+    }
 
+    if promote:
+
+        deployment_result = deploy_champion()
     # ==========================================
     # RETURN RETRAINING RESULTS
     # ==========================================
 
     result = {
-        "candidate_run_id": candidate_run_id,
-        "previous_champion_version": champion_version,
-        "champion_version": selected_version,
-        "data_hash": data_hash,
-        "promoted": promote,
-        "decision": decision
+    "candidate_run_id": candidate_run_id,
+    "previous_champion_version": champion_version,
+    "champion_version": selected_version,
+    "data_hash": data_hash,
+    "promoted": promote,
+    "decision": decision,
+    "deployment": deployment_result
     }
 
     logger.info(
