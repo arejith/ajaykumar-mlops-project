@@ -3,11 +3,15 @@
 **Author:** Ajaykumar Rejith  <br>
 **Course:** Machine Learning Operations (ITS 581), Purdue University Northwest  <br>
 **Instructor:** Dr. Tae-Hoon Kim <br>
-**Result** : `patches/Readme`
-**Result screenshots** : `patches/screenshots/result_screenshots.pdf`
-**Model card** : `docs/model_card.md` <br>
-**Promotion Rules**: `docs/promotion_rules.md` <br>
-**numerical valiadation rules** : `docs/numerical_validation.md` <br>
+
+## Results and Supporting Documentation
+
+- **Production Results:** [View Results](patches/Readme)
+- **Result Screenshots:** [View Evidence (PDF)](patches/screenshots/result_screenshots.pdf)
+- **Model Card:** [View Model Card](docs/model_card.md)
+- **Promotion Rules:** [View Promotion Rules](docs/promotion_rules.md)
+- **Numerical Validation Rules:** [View Validation Rules](docs/numerical_validation.md)
+
 
 ## 1. Overview
 
@@ -147,7 +151,7 @@ cd ajaykumar-mlops-project
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-mkdir -p data/history data/batches data/incoming
+mkdir -p data/history data/incoming
 ```
 
 ### 4.1 Dataset setup
@@ -171,7 +175,7 @@ Choose **one** of the following options.
 ```bash
 dvc remote list
 # If necessary, configure the existing remote for your machine:
-dvc remote add --local fleet-storage url /path/to/accessible/dvc-storage
+dvc remote modify --local fleet-storage url /home/arejith/mlops/dvc-storage/fleet-maintenance
 dvc pull data/history.dvc
 dvc status data/history.dvc
 python -m src.core.get_data_hash

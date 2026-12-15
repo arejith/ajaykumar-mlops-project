@@ -1,13 +1,14 @@
+
 import os
 import json
+import hashlib
 import requests
 
 from dotenv import load_dotenv
 
 from src.core.config import (
     PROJECT_ROOT,
-    SERVING_MODEL_DIRECTORY,
-    CLASSIFICATION_THRESHOLD
+    SERVING_MODEL_DIRECTORY
 )
 
 from src.data_preparation.dataset import prepare_dataset
@@ -21,20 +22,97 @@ def main():
 
     api_key = os.environ["API_KEY"]
 
-    url = "http://127.0.0.1:8000/predict"
+    base_url = "http://127.0.0.1:8000"
+
+    url = f"{base_url}/predict"
 
     headers = {"X-API-Key": api_key}
+
+    serving_dir = PROJECT_ROOT / SERVING_MODEL_DIRECTORY
+
+    # Load serving metadata
+    with open(
+        serving_dir / "metadata.json",
+        encoding="utf-8"
+    ) as file:
+        metadata = json.load(file)
+
+    version = (
+        serving_dir / "VERSION"
+    ).read_text().strip()
+
+    threshold = float(metadata["threshold"])
+
+    model_path = serving_dir / "model.joblib"
+
+    # Test 1: Artifact integrity
+    artifact_hash = hashlib.sha256(
+        model_path.read_bytes()
+    ).hexdigest()
+
+    assert artifact_hash == metadata["artifact_sha256"]
+
+    print("Model artifact integrity: PASSED")
+
+    # Test 2: Health endpoint
+    response = requests.get(
+        f"{base_url}/health",
+        timeout=10
+    )
+
+    assert response.status_code == 200, response.text
+
+    print("Health endpoint: PASSED")
+
+    # Test 3: Model information
+    response = requests.get(
+        f"{base_url}/model-info",
+        headers=headers,
+        timeout=10
+    )
+
+    assert response.status_code == 200, response.text
+
+    model_info = response.json()
+
+    assert str(model_info["model_version"]) == version
+
+    for field in (
+        "run_id",
+        "data_hash",
+        "artifact_sha256",
+        "threshold"
+    ):
+
+        assert field in model_info, f"Missing API field: {field}"
+        assert field in metadata, f"Missing metadata field: {field}"
+
+        assert model_info[field] == metadata[field], (
+            f"Model lineage mismatch: {field}"
+        )
+
+    print("Model information and lineage: PASSED")
+
+    print(json.dumps(model_info, indent=4))
 
     # Load actual validation data
     _, validation_df, _ = prepare_dataset()
 
-    X = validation_df[list(FEATURE_COLUMNS)].iloc[[0]]
+    if validation_df.empty:
+        raise ValueError("Validation dataset is empty")
+
+    X = validation_df[
+        list(FEATURE_COLUMNS)
+    ].iloc[[0]]
 
     payload = json.loads(
-        X.to_json(orient="records", double_precision=15)
+        X.to_json(
+            orient="records",
+            double_precision=15
+        )
     )[0]
 
-    # Test 1: Valid request
+    # Test 4: Valid request
     response = requests.post(
         url,
         json=payload,
@@ -47,9 +125,9 @@ def main():
     result = response.json()
 
     print("Valid request: PASSED")
-    print(result)
+    print(json.dumps(result, indent=4))
 
-    # Test 2: Missing API key
+    # Test 5: Missing API key
     response = requests.post(
         url,
         json=payload,
@@ -60,7 +138,7 @@ def main():
 
     print("Missing API key: PASSED")
 
-    # Test 3: Incorrect API key
+    # Test 6: Incorrect API key
     response = requests.post(
         url,
         json=payload,
@@ -72,7 +150,7 @@ def main():
 
     print("Incorrect API key: PASSED")
 
-    # Test 4: Invalid categorical value
+    # Test 7: Invalid categorical value
     invalid_payload = {
         **payload,
         "vehicle_type": "invalid"
@@ -89,7 +167,7 @@ def main():
 
     print("Invalid category: PASSED")
 
-    # Test 5: Missing required feature
+    # Test 8: Missing required feature
     invalid_payload = payload.copy()
 
     del invalid_payload["odometer_km"]
@@ -105,12 +183,8 @@ def main():
 
     print("Missing feature: PASSED")
 
-    # Test 6: Offline and API prediction equivalence
-    serving_dir = PROJECT_ROOT / SERVING_MODEL_DIRECTORY
-
-    model = load_model(
-        serving_dir / "model.joblib"
-    )
+    # Test 9: Offline and API prediction equivalence
+    model = load_model(model_path)
 
     positive_index = list(model.classes_).index(1)
 
@@ -120,24 +194,34 @@ def main():
 
     api_probability = result["repair_probability"]
 
-    assert abs(
+    absolute_difference = abs(
         offline_probability - api_probability
-    ) < 1e-6
-
-    assert result["prediction"] == int(
-        offline_probability >= CLASSIFICATION_THRESHOLD
     )
 
-    assert result["model_version"] == (
-        serving_dir / "VERSION"
-    ).read_text().strip()
+    assert absolute_difference < 1e-6
 
-    print("Offline probability:", offline_probability)
-    print("API probability:", api_probability)
+    assert result["prediction"] == int(
+        offline_probability >= threshold
+    )
+
+    assert str(result["model_version"]) == version
 
     print("Prediction equivalence: PASSED")
 
-    print("\nAll serving checks passed.")
+    # Verification summary
+    print("\n========== Serving Verification ==========")
+
+    print("Model version:", version)
+    print("MLflow run ID:", metadata["run_id"])
+    print("Dataset hash:", metadata["data_hash"])
+    print("Artifact SHA-256:", artifact_hash)
+    print("Classification threshold:", threshold)
+
+    print("Offline probability:", offline_probability)
+    print("API probability:", api_probability)
+    print("Absolute difference:", absolute_difference)
+
+    print("\nAll 9 serving checks passed.")
 
 
 if __name__ == "__main__":
