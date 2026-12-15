@@ -192,7 +192,10 @@ Choose **one** of the following options.
 ```bash
 dvc remote list
 # If necessary, configure the existing remote for your machine:
-dvc remote modify --local fleet-storage url /home/arejith/mlops/dvc-storage/fleet-maintenance
+dvc remote modify --local fleet-storage url ~/mlops/dvc-storage/fleet-maintenance
+or
+dvc remote add --local -d fleet-storage ~/mlops/dvc-storage/fleet-maintenance/
+
 dvc pull data/history.dvc
 dvc status data/history.dvc
 python -m src.core.get_data_hash
