@@ -75,6 +75,19 @@ def mocked_retraining(monkeypatch):
             mock
         )
 
+    deploy = Mock(
+    return_value={
+            "status": "SKIPPED",
+            "reason": "Automatic deployment disabled"
+        }
+    )
+
+    monkeypatch.setattr(
+        retrain,
+        "deploy_champion",
+        deploy
+    )
+
     return mocks
 
 
@@ -600,7 +613,11 @@ def test_retraining_result(datasets, mocked_retraining):
         "champion_version": "4",
         "data_hash": "production_hash.dir",
         "promoted": True,
-        "decision": "PROMOTE"
+        "decision": "PROMOTE",
+        "deployment": {
+            "status": "SKIPPED",
+            "reason": "Automatic deployment disabled"
+        }
     }
 
 

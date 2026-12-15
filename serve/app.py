@@ -303,7 +303,9 @@ def model_info(
         "artifact_sha256": metadata["artifact_sha256"],
         "artifact_integrity_verified": True,
         "exported_at": metadata["exported_at"],
-        "prediction_horizon_days": 14
+        "prediction_horizon_days": 14,
+        "data_hash": metadata.get("data_hash"),
+        "training_git_commit": metadata.get("training_git_commit"),
     }
 
 
@@ -374,5 +376,7 @@ def predict(
         "run_id": metadata["run_id"],
         "classification_threshold": STATE["threshold"],
         "inference_ms": round(inference_ms, 4),
-        "request_id": request_id
+        "request_id": request_id,
+        "data_hash": metadata.get("data_hash"),
+        "training_git_commit": metadata.get("training_git_commit"),
     }

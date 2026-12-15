@@ -120,6 +120,24 @@ def export_champion() -> None:
 
     version = str(champion.version)
 
+    # Retrieve training run metadata
+    run = client.get_run(champion.run_id)
+
+    data_hash = run.data.params.get("data_hash")
+
+    if not data_hash or not data_hash.strip():
+
+        raise RuntimeError(
+            f"Missing dataset hash for champion run: "
+            f"{champion.run_id}"
+        )
+
+    # Retrieve training source commit, if available
+    git_commit = run.data.tags.get(
+        "mlflow.source.git.commit"
+    )
+
+    # Load registered model
     model = mlflow.sklearn.load_model(
         f"models:/{REGISTERED_MODEL_NAME}/{version}"
     )
@@ -147,6 +165,8 @@ def export_champion() -> None:
         "model_version": version,
         "model_alias": "champion",
         "run_id": champion.run_id,
+        "data_hash": data_hash,
+        "training_git_commit": git_commit,
         "classification_threshold": CLASSIFICATION_THRESHOLD,
         "artifact_sha256": model_hash,
         "exported_at": datetime.now(timezone.utc).isoformat()
@@ -161,7 +181,8 @@ def export_champion() -> None:
 
     logger.info(
         f"Exported champion version: {version} | "
-        f"Run ID: {champion.run_id}"
+        f"Run ID: {champion.run_id} | "
+        f"Data hash: {data_hash}"
     )
 
     logger.info(
