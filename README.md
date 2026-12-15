@@ -3,10 +3,11 @@
 **Author:** Ajaykumar Rejith  <br>
 **Course:** Machine Learning Operations (ITS 581), Purdue University Northwest  <br>
 **Instructor:** Dr. Tae-Hoon Kim <br>
-**Result ** : TODO <br>
-**Model card ** : `docs/model_card.md` <br>
-**Promotion Rules **: `docs/promotion_rules.md` <br>
-** numerical valiadation rules ** : `docs/numerical_validation.md` <br>
+**Result** : `patches/Readme`
+**Result screenshots** : `patches/screenshots/result_screenshots.pdf`
+**Model card** : `docs/model_card.md` <br>
+**Promotion Rules**: `docs/promotion_rules.md` <br>
+**numerical valiadation rules** : `docs/numerical_validation.md` <br>
 
 ## 1. Overview
 
