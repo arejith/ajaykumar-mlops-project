@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Read reproducibility configuration 
-export PYTHONHASHSEED="$(python -c 'from src.config import RANDOM_STATE; print(RANDOM_STATE)')"
+export PYTHONHASHSEED="$(python -c 'from src.core.config import RANDOM_STATE; print(RANDOM_STATE)')"
 
-THREAD_COUNT="$(python -c 'from src.config import N_JOBS; print(N_JOBS)')"
+THREAD_COUNT="$(python -c 'from src.core.config import N_JOBS; print(N_JOBS)')"
 
 export OMP_NUM_THREADS="$THREAD_COUNT"
 export MKL_NUM_THREADS="$THREAD_COUNT"

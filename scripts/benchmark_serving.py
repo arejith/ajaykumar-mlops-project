@@ -7,14 +7,14 @@ from dotenv import load_dotenv
 
 from serve.app import app
 
-from src.config import (
+from src.core.config import (
     PROJECT_ROOT,
     SERVING_MODEL_DIRECTORY
 )
 
-from src.dataset import prepare_dataset
-from src.feature_engineering import FEATURE_COLUMNS
-from src.model_io import load_model
+from src.data_preparation.dataset import prepare_dataset
+from src.data_preparation.feature_engineering import FEATURE_COLUMNS
+from src.registry.model_io import load_model
 
 
 def ms_per_call(fn, repeats=1):

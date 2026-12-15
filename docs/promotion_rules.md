@@ -54,24 +54,4 @@ No absolute ROC-AUC floor is imposed because an appropriate domain-specific mini
 
 The system supports maintenance decisions and does not replace routine vehicle inspections or professional safety assessments.
 
-## Policy Revision
 
-This revised policy was proposed after the original production simulation. Original simulation results and configuration history must be preserved separately.
-
-## References
-
-1. MLflow — Model Validation and MetricThreshold API.
-https://www.mlflow.org/docs/latest/api_reference/python_api/mlflow.models.html
-
-2. Google — Rules of Machine Learning.
-https://developers.google.com/machine-learning/guides/rules-of-ml
-
-3. NIST — AI Risk Management Framework.
-https://www.nist.gov/itl/ai-risk-management-framework
-
-4. Scikit-learn — Cost-sensitive decision threshold tuning.
-https://scikit-learn.org/stable/auto_examples/model_selection/plot_cost_sensitive_learning.html
-
-5. Historical Fleet Maintenance Dataset, January–June 2025.
-
-6. MLOps course materials — Model Evaluation, Promotion and Monitoring.

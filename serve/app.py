@@ -22,14 +22,14 @@ from pydantic import (
     field_validator
 )
 
-from src.config import (
+from src.core.config import (
     PROJECT_ROOT,
     SERVING_MODEL_DIRECTORY
 )
 
-from src.checks import TELEMETRY_RANGES
-from src.model_io import load_model
-from src.feature_engineering import FEATURE_COLUMNS
+from src.data_validation.checks import TELEMETRY_RANGES
+from src.registry.model_io import load_model
+from src.data_preparation.feature_engineering import FEATURE_COLUMNS
 
 
 logger = logging.getLogger(__name__)
