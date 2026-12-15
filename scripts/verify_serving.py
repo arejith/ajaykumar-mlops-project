@@ -41,7 +41,7 @@ def main():
         serving_dir / "VERSION"
     ).read_text().strip()
 
-    threshold = float(metadata["threshold"])
+    threshold = float(metadata["classification_threshold"])
 
     model_path = serving_dir / "model.joblib"
 
@@ -81,7 +81,7 @@ def main():
         "run_id",
         "data_hash",
         "artifact_sha256",
-        "threshold"
+        "classification_threshold"
     ):
 
         assert field in model_info, f"Missing API field: {field}"

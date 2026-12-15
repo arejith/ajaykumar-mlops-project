@@ -13,8 +13,21 @@
 - **Numerical Validation Rules:** [View Validation Rules](docs/numerical_validation.md)
 
 
-### Failed CI run : https://github.com/arejith/ajaykumar-mlops-project/actions/runs/49391089741
-### Passed CI run : https://github.com/arejith/ajaykumar-mlops-project/actions/runs/49391463629
+
+## Continuous Integration (CI)
+
+GitHub Actions is used to automatically validate the
+codebase and execute the automated test suite.
+
+### CI Execution Evidence
+
+| CI Run | Status | Evidence |
+|---|---|---|
+| Failed CI Run | ❌ Failed | [View Failed Run](https://github.com/arejith/ajaykumar-mlops-project/actions/runs/49391089741) |
+| Passed CI Run | ✅ Passed | [View Successful Run](https://github.com/arejith/ajaykumar-mlops-project/actions/runs/49391463629) |
+
+These runs demonstrate the CI pipeline's ability to detect
+failures and verify subsequent successful execution.
 
 
 ## 1. Overview
@@ -368,6 +381,76 @@ python -m src.workflows.prefect_pipeline
 ```
 
 Manual execution allows the monthly production lifecycle to be demonstrated without waiting for the scheduled execution date.
+
+
+## Data Correction Patches
+
+If a monthly production batch fails validation with a
+`FIX_DATA` decision, apply the corresponding corrective patch.
+
+All patches must be executed from the project root.
+
+### July 2025 — Unexpected Firmware Column
+
+Remove the unexpected `firmware_version` column.
+
+```bash
+python patches/patch_2025_07.py
+```
+
+### September 2025 — Records Outside the Batch Period
+
+Remove records belonging to the previous monthly batch
+and archive the excluded records.
+
+```bash
+python patches/patch_2025_09.py
+```
+
+### October 2025 — Incorrect Temperature Unit
+
+Convert engine temperature from Fahrenheit to Celsius
+and rename the column to `max_engine_temp_c`.
+
+```bash
+python patches/patch_2025_10.py
+```
+
+### October 2025 — Incorrect Date Format
+
+Normalize the date format from DD/MM/YYYY to YYYY-MM-DD
+to prevent incorrect interpretation of the batch period.
+
+```bash
+python patches/patch_2025_10_2.py
+```
+
+### Reprocessing Corrected Batches
+
+After applying a patch, the running Prefect scheduler
+automatically discovers the modified batch and attempts
+reprocessing during its next scheduled execution.
+
+Alternatively, stop the scheduler and manually trigger
+the production pipeline:
+
+```bash
+python -m src.workflows.prefect_pipeline
+```
+
+Apply patches between active production runs to avoid
+concurrent modification of incoming files.
+
+The original course datasets remain unchanged.
+Patches modify only the files in `data/incoming/`.
+
+Verify that the corrected batch is accepted before
+introducing the next monthly batch.
+
+For detailed results, refer to the
+[Production Results](patches/Readme.md) and
+[Result Screenshots](patches/screenshots/result_screenshots.pdf).
+
 
 #### Sequential Production Simulation
 
