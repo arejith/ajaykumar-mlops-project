@@ -78,6 +78,46 @@ This demonstrates that the system distinguishes between retraining and promotion
 Patch: **Not Required**
 
 
+### September 2025 — Data Correction, Retraining and Model Promotion
+
+The initial September production batch failed validation because 636 telemetry records contained dates outside the expected September 2025 period.
+
+A corrective patch (`patches/patch_2025_09.py`) was implemented to exclude out-of-period records from the incoming telemetry dataset while preserving the original instructor-provided files.
+
+The corrected batch was identified through its changed batch hash and successfully reprocessed. Previously accepted July and August batches were automatically skipped.
+
+#### Production Monitoring Results
+
+| Parameter | Result |
+|---|---|
+| Production window | September 2025 |
+| Initial validation | FAILED |
+| Initial decision | FIX_DATA |
+| Out-of-period records | 636 |
+| Final validation | PASSED |
+| Maximum PSI | 4.069515 |
+| Alert decision | ACT: retrain candidate |
+| Operational decision | RETRAIN |
+| Training samples | 32,153 |
+| Evaluation samples | 2,330 |
+| Candidate retrained | Yes |
+| Candidate promoted | Yes |
+| Previous champion | Version 1 |
+| New champion | Version 2 |
+| Promotion decision | PROMOTE |
+| Automatic deployment | SKIPPED — Disabled |
+| Prediction generation | Withheld |
+| Prefect execution | Completed |
+
+Persistent significant drift triggered candidate retraining using the cumulative accepted dataset through September 2025.
+
+The retrained candidate satisfied the configured promotion policy and was registered as Version 2, replacing Version 1 as the champion.
+
+Automatic external deployment was disabled during the local production simulation. Prediction generation was withheld because the monitoring alert indicated persistent significant drift.
+
+This demonstrates successful data correction, automatic batch reprocessing, cumulative dataset versioning, conditional retraining and model promotion.
+
+
 **Evidence:**
 screenshots: patches/screenshots
 
