@@ -4,10 +4,10 @@ import logging
 import numpy as np
 import pandas as pd
 
-from src.dataset import prepare_dataset
-from src.train import train_model
-from src.evaluate import evaluate_model
-from src.feature_engineering import FEATURE_COLUMNS
+from src.data_preparation.dataset import prepare_dataset
+from src.training.train import train_model
+from src.evaluation.evaluate import evaluate_model
+from src.data_preparation.feature_engineering import FEATURE_COLUMNS
 
 
 def main():
