@@ -13,6 +13,10 @@
 - **Numerical Validation Rules:** [View Validation Rules](docs/numerical_validation.md)
 
 
+### Failed CI run : https://github.com/arejith/ajaykumar-mlops-project/actions/runs/49391089741
+### Passed CI run : https://github.com/arejith/ajaykumar-mlops-project/actions/runs/49391463629
+
+
 ## 1. Overview
 
 This project implements an end-to-end MLOps system to predict whether a fleet vehicle will require an unplanned repair within the next 14 days. Its focus is reproducibility, data quality, reliable model selection, serving, monitoring and maintenance of the model lifecycle rather than predictive accuracy alone.
